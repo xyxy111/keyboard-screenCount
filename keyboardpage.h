@@ -3,6 +3,7 @@
 
 #include <QWidget>
 #include <QElapsedTimer>
+#include <QString>
 
 class KeyboardHook;
 class KeyHeatWidget;
@@ -18,6 +19,10 @@ public:
     explicit KeyboardPage(KeyboardHook *hook, QWidget *parent = nullptr);
 
     void refresh();          // 定时器叫的，重画热力图 + 更新统计
+
+    // 下面那行统计的原文。主窗口"缩小"之后只剩这一行，得跟这儿保持一致，
+    // 所以文案只在 refresh() 里拼一次，别的地方来拿现成的，不重复拼。
+    QString statsText() const;
 
 private:
     KeyboardHook  *m_hook;

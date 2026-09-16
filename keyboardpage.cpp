@@ -33,6 +33,11 @@ KeyboardPage::KeyboardPage(KeyboardHook *hook, QWidget *parent)
     refresh();
 }
 
+QString KeyboardPage::statsText() const
+{
+    return m_stats->text();
+}
+
 void KeyboardPage::refresh()
 {
     m_heat->refresh();

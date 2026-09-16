@@ -2,6 +2,7 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include <QSize>
 #include <QVector>
 
 class KeyboardHook;
@@ -12,7 +13,9 @@ class TimePage;
 class QStackedWidget;
 class QPushButton;
 class QCheckBox;
+class QLabel;
 class QTimer;
+class QVBoxLayout;
 
 // 主窗口。本身不画任何数据，只负责两件事：
 //   1. 管着底下所有数据模块（键盘钩子 + 前台程序时长）
@@ -38,10 +41,13 @@ private slots:
     void onTick();
     void onAutoSave();
     void onTopMostToggled(bool on);
+    void onMiniToggled(bool on);
+    void onRestoreClicked();
 
 private:
     void buildUi();
     bool saveToDisk();
+    void setMini(bool on);      // 缩小 / 恢复。两个按钮和双击都走它
 
     KeyboardHook    *m_hook;
     AppTracker      *m_tracker;
@@ -56,6 +62,19 @@ private:
     KeyboardPage    *m_pageKeyboard;
     TimePage        *m_pageTime;
     HistoryPage     *m_pageHistory;
+
+    // ---- 缩小模式 ----
+    // 整排顶栏（切页药丸 + 置顶 + 缩小按钮）收起来，只留一条窄条：
+    // 键盘那行统计 + 一个"放大"按钮。窗口高度跟着收成一条。
+    QWidget         *m_topBar;      // 顶栏整行，缩小时整块藏掉
+    QPushButton     *m_btnMini;     // 顶栏右边的"缩小"
+    QWidget         *m_miniBar;     // 缩小后那条窄条
+    QLabel          *m_miniLabel;   // 窄条上的统计文字
+    QPushButton     *m_btnRestore;  // 窄条右边的"放大"
+    QVBoxLayout     *m_rootLayout;  // 中央控件的根布局，缩小时要问它边距
+    bool             m_mini;
+    QSize            m_fullSize;    // 进缩小模式前的窗口尺寸，恢复时用
+    bool             m_fullMaxed;   // 进缩小模式前是不是最大化的
 
     QCheckBox       *m_chkTop;
     QTimer          *m_timer;

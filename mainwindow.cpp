@@ -12,12 +12,15 @@
 #include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QLabel>
+#include <QMargins>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSettings>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -74,6 +77,22 @@ static QString navStyle()
            "QPushButton:checked { background: #A8401A; color: #FFFFFF; }";
 }
 
+// 药丸按钮的公共设置：样式、字号、按 sizeHint 算出来的最小尺寸。
+// 切页那三个和"缩小 / 放大"都是这个路子，只有字号和内边距的松紧不一样。
+static void setupPill(QPushButton *b, int pixelSize, int padX, int padY)
+{
+    b->setFocusPolicy(Qt::NoFocus);   // 钩子是全局的，界面上的东西都别抢焦点
+    b->setCursor(Qt::PointingHandCursor);
+    b->setStyleSheet(navStyle());
+
+    QFont f = b->font();
+    f.setPixelSize(pixelSize);
+    b->setFont(f);
+
+    const QSize hint = b->sizeHint();
+    b->setMinimumSize(hint.width() + padX, hint.height() + padY);
+}
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_hook(nullptr)
@@ -82,6 +101,14 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pageKeyboard(nullptr)
     , m_pageTime(nullptr)
     , m_pageHistory(nullptr)
+    , m_topBar(nullptr)
+    , m_btnMini(nullptr)
+    , m_miniBar(nullptr)
+    , m_miniLabel(nullptr)
+    , m_btnRestore(nullptr)
+    , m_rootLayout(nullptr)
+    , m_mini(false)
+    , m_fullMaxed(false)
     , m_chkTop(nullptr)
     , m_timer(nullptr)
     , m_saveTimer(nullptr)
@@ -132,6 +159,7 @@ void MainWindow::buildUi()
     QVBoxLayout *root = new QVBoxLayout(central);
     root->setContentsMargins(12, 10, 12, 12);
     root->setSpacing(10);
+    m_rootLayout = root;   // 缩小时要问它上下边距，见 setMini
 
     // ---------------- 三个页面 ----------------
     m_pageKeyboard = new KeyboardPage(m_hook, central);
@@ -143,30 +171,26 @@ void MainWindow::buildUi()
     m_stack->addWidget(m_pageTime);
     m_stack->addWidget(m_pageHistory);
 
-    // ---------------- 顶上一排：切页 + 窗口置顶 ----------------
+    // ---------------- 顶上一排：切页 + 窗口置顶 + 缩小 ----------------
     // 记录是常开的，所以这里没有开始 / 暂停 / 清空 / 存盘按钮——都自动做了。
-    QHBoxLayout *bar = new QHBoxLayout;
+    //
+    // 整行包在一个 QWidget 里，而不是直接往 root 上加 QHBoxLayout：
+    // 缩小时要把这一整行藏掉，而 QLayout 本身没有 setVisible。
+    m_topBar = new QWidget(central);
+
+    QHBoxLayout *bar = new QHBoxLayout(m_topBar);
+    bar->setContentsMargins(0, 0, 0, 0);
     bar->setSpacing(6);
 
-    QButtonGroup *group = new QButtonGroup(central);
+    QButtonGroup *group = new QButtonGroup(m_topBar);
     group->setExclusive(true);
 
     const char *navText[3] = { "键盘热力图", "时间分布", "历史记录" };
     for (int i = 0; i < 3; ++i)
     {
-        QPushButton *b = new QPushButton(navText[i], central);
+        QPushButton *b = new QPushButton(navText[i], m_topBar);
         b->setCheckable(true);
-        b->setFocusPolicy(Qt::NoFocus);   // 钩子是全局的，界面上的东西都别抢焦点
-        b->setCursor(Qt::PointingHandCursor);
-        b->setStyleSheet(navStyle());
-
-        QFont f = b->font();
-        f.setPixelSize(15);
-        b->setFont(f);
-
-        // 在"文字本身要多大"的基础上再加一圈，药丸才不挤。sizeHint 是逻辑像素。
-        const QSize hint = b->sizeHint();
-        b->setMinimumSize(hint.width() + 52, hint.height() + 18);
+        setupPill(b, 15, 52, 18);
 
         m_nav.append(b);
         group->addButton(b, i);
@@ -178,16 +202,45 @@ void MainWindow::buildUi()
     QSettings settings("KeyHeat", "KeyHeatTool");
     const bool topMost = settings.value("topMost", false).toBool();
 
-    m_chkTop = new QCheckBox("窗口置顶", central);
+    m_chkTop = new QCheckBox("窗口置顶", m_topBar);
     m_chkTop->setChecked(topMost);   // 必须在 connect 之前调，否则会白触发一次槽
     m_chkTop->setFocusPolicy(Qt::NoFocus);
     m_chkTop->setStyleSheet("font-size: 14px;");
 
+    m_btnMini = new QPushButton("缩小", m_topBar);
+    m_btnMini->setCheckable(true);
+    setupPill(m_btnMini, 14, 30, 12);
+
     bar->addStretch();
     bar->addWidget(m_chkTop);
+    bar->addWidget(m_btnMini);
 
-    root->addLayout(bar);
+    // ---------------- 缩小后那条窄条 ----------------
+    // 只剩键盘那行统计 + 一个"放大"按钮。文字跟键盘页是同一份（statsText()），
+    // 不在这儿重新拼一遍，省得两边哪天对不上。
+    m_miniBar = new QWidget(central);
+
+    QHBoxLayout *mini = new QHBoxLayout(m_miniBar);
+    mini->setContentsMargins(0, 0, 0, 0);
+    mini->setSpacing(10);
+
+    m_miniLabel = new QLabel(m_miniBar);
+    QFont miniFont = m_miniLabel->font();
+    miniFont.setPixelSize(14);
+    m_miniLabel->setFont(miniFont);
+    m_miniLabel->setTextInteractionFlags(Qt::NoTextInteraction);
+
+    m_btnRestore = new QPushButton("放大", m_miniBar);
+    setupPill(m_btnRestore, 14, 30, 12);
+
+    mini->addWidget(m_miniLabel, 1);
+    mini->addWidget(m_btnRestore);
+
+    m_miniBar->setVisible(false);
+
+    root->addWidget(m_topBar);
     root->addWidget(m_stack, 1);
+    root->addWidget(m_miniBar);
 
     setCentralWidget(central);
 
@@ -204,6 +257,10 @@ void MainWindow::buildUi()
     connect(group, static_cast<void (QButtonGroup::*)(int)>(&QButtonGroup::buttonClicked),
             this, &MainWindow::onNavClicked);
     connect(m_chkTop, &QCheckBox::toggled, this, &MainWindow::onTopMostToggled);
+
+    // 顶栏那个是可选中按钮，状态一变就切；窄条上那个是"点了就放大"，所以接 clicked。
+    connect(m_btnMini,    &QPushButton::toggled, this, &MainWindow::onMiniToggled);
+    connect(m_btnRestore, &QPushButton::clicked, this, &MainWindow::onRestoreClicked);
 }
 
 void MainWindow::onNavClicked(int index)
@@ -214,6 +271,15 @@ void MainWindow::onNavClicked(int index)
 
 void MainWindow::onTick()
 {
+    // 缩小之后界面上只剩键盘那一行，所以固定刷键盘页；
+    // 另外两页这会儿根本看不见，刷了也是白算。
+    if (m_mini)
+    {
+        m_pageKeyboard->refresh();
+        m_miniLabel->setText(m_pageKeyboard->statsText());
+        return;
+    }
+
     // 只刷当前显示的那一页。看不见的页刷新纯属白算，
     // 历史页还要重排最常按、重算时间线，更没必要陪跑。
     switch (m_stack->currentIndex())
@@ -244,6 +310,83 @@ void MainWindow::onTopMostToggled(bool on)
         showMaximized();
     else
         setGeometry(geo);
+}
+
+void MainWindow::onMiniToggled(bool on)
+{
+    setMini(on);
+}
+
+void MainWindow::onRestoreClicked()
+{
+    // 窄条上那个"放大"。按钮本身不是可选中的，状态以 m_btnMini 为准，
+    // 这里只负责把它翻回去，setChecked 会带着 m_mini 一起同步。
+    if (m_btnMini->isChecked())
+        m_btnMini->setChecked(false);
+    else
+        setMini(false);
+}
+
+// 缩小 / 恢复。
+//
+// 缩小之后界面上只剩一条窄条：键盘那行统计 + 一个"放大"按钮。
+// 切页药丸、置顶勾选框、三个页面全部藏起来，窗口高度也跟着收紧成一条。
+//
+// 记录本身不受影响——钩子和采样定时器都在数据模块自己的手里，跟界面显示无关。
+void MainWindow::setMini(bool on)
+{
+    if (m_mini == on)
+        return;
+
+    // 先记下来。下面 setChecked 会再触发一次本函数，靠这句挡住递归。
+    m_mini = on;
+
+    // 两个按钮是一件事的两面。顶栏那个是可选中按钮（显示"现在缩着"），
+    // 窄条上那个是一次性动作，所以只有前者需要同步状态。
+    if (m_btnMini->isChecked() != on)
+        m_btnMini->setChecked(on);
+
+    if (on)
+    {
+        // 尺寸要在动任何东西之前量，那会儿还是原样
+        m_fullMaxed = isMaximized();
+        m_fullSize  = size();
+    }
+
+    m_topBar->setVisible(!on);
+    m_stack->setVisible(!on);
+    m_miniBar->setVisible(on);
+
+    // 先把上一次设的高度限制解开，不然 setFixedHeight 设过的值会卡住不放
+    setMinimumHeight(0);
+    setMaximumHeight(QWIDGETSIZE_MAX);
+
+    if (on)
+    {
+        // 先把文字刷出来再量高度：窄条的高度是按内容算的
+        m_pageKeyboard->refresh();
+        m_miniLabel->setText(m_pageKeyboard->statsText());
+
+        if (m_fullMaxed)
+            showNormal();   // 最大化的窗口不认 setFixedHeight
+
+        // 窄条要多高，交给布局自己算。
+        //
+        // 手算这条路走过，两个坑：一是控件从建出来就一直藏着没显示过，样式表还没
+        // "落到"它身上，sizeHint 给的是假值（按钮报 14，实际要 50）；二是
+        // QWidget::contentsMargins() 在这儿取不到布局的边距（实测返回全 0）。
+        // 布局的 minimumSize() 把内边距、字号、按钮尺寸全算进去了，而且会自动
+        // 忽略藏起来的控件（顶栏和三个页面这会儿都是隐藏的），直接用最省事。
+        const int h = m_rootLayout->minimumSize().height();
+        setFixedHeight(h);
+    }
+    else
+    {
+        if (m_fullMaxed)
+            showMaximized();
+        else
+            resize(m_fullSize);
+    }
 }
 
 bool MainWindow::saveToDisk()
