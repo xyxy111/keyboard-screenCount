@@ -1,0 +1,4 @@
+.workbuddy-ai/
+_build/
+_build_verify/
+*.user
