@@ -10,6 +10,9 @@
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QCoreApplication>
+#include <QFontMetrics>
+#include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -77,6 +80,51 @@ static QString navStyle()
            "QPushButton:checked { background: #A8401A; color: #FFFFFF; }";
 }
 
+// 缩小面板底下那个"放大"。它是缩小状态下唯一的操作，所以填主色，
+// 跟顶栏那一排浅色药丸区分开——整块面板都是淡淡的，得有个落点。
+static QString primaryPillStyle()
+{
+    return "QPushButton {"
+           "  background: #A8401A;"
+           "  color: #FFFFFF;"
+           "  border: none;"
+           "  border-radius: 10px;"
+           "}"
+           "QPushButton:hover { background: #8F3515; }"
+           "QPushButton:pressed { background: #77290F; }";
+}
+
+// 四位数往上加千分位。手写一遍而不用 QLocale：QLocale 给什么分隔符
+// 取决于系统区域设置，这里就一个中文工具，逗号是确定的。
+static QString commaNum(quint64 n)
+{
+    const QString s = QString::number(n);
+    QString out;
+    for (int i = 0; i < s.size(); ++i)
+    {
+        if (i > 0 && (s.size() - i) % 3 == 0)
+            out += QLatin1Char(',');
+        out += s.at(i);
+    }
+    return out;
+}
+
+// 缩小面板的左右内边距。上面那张卡片和下面三行的网格必须用同一个值，
+// 不然卡片里的"今天"和网格里的"本周"左右对不齐。
+static const int kMiniPad = 12;
+
+// 缩小面板上的字号。这里走 QFont 而不是样式表里的 font-size：
+// 样式表的字号要等控件被 polish 之后才落到控件字体上，而面板平时是藏着的，
+// 那会儿 sizeHint 会按默认字体算。QFont 是立刻生效的，updateMini() 里
+// 用 fontMetrics 量文字宽度才量得准。
+static QFont miniFont(int px, bool bold)
+{
+    QFont f;
+    f.setPixelSize(px);
+    f.setBold(bold);
+    return f;
+}
+
 // 药丸按钮的公共设置：样式、字号、按 sizeHint 算出来的最小尺寸。
 // 切页那三个和"缩小 / 放大"都是这个路子，只有字号和内边距的松紧不一样。
 static void setupPill(QPushButton *b, int pixelSize, int padX, int padY)
@@ -104,7 +152,8 @@ MainWindow::MainWindow(QWidget *parent)
     , m_topBar(nullptr)
     , m_btnMini(nullptr)
     , m_miniBar(nullptr)
-    , m_miniLabel(nullptr)
+    , m_miniGrid(nullptr)
+    , m_miniHeroRow(nullptr)
     , m_btnRestore(nullptr)
     , m_rootLayout(nullptr)
     , m_mini(false)
@@ -115,6 +164,12 @@ MainWindow::MainWindow(QWidget *parent)
     , m_lastSavedKeys(0)
     , m_lastSavedApps(0)
 {
+    for (int i = 0; i < 4; ++i)
+    {
+        m_miniKey[i] = nullptr;
+        m_miniVal[i] = nullptr;
+    }
+
     m_hook    = new KeyboardHook(dataDir(), this);
     m_tracker = new AppTracker(dataDir(), this);
 
@@ -215,32 +270,91 @@ void MainWindow::buildUi()
     bar->addWidget(m_chkTop);
     bar->addWidget(m_btnMini);
 
-    // ---------------- 缩小后那条窄条 ----------------
-    // 只剩键盘那行统计 + 一个"放大"按钮。文字跟键盘页是同一份（statsText()），
-    // 不在这儿重新拼一遍，省得两边哪天对不上。
+    // ---------------- 缩小后那个小面板 ----------------
+    // 顶上"今天"那一格单独拎出来做成一块高亮卡片（大号主色数字），下面三行小字辅助，
+    // 底下一条"放大"。数字全部来自 KeyboardPage::stats()，跟热力图底下那行是同一份，
+    // 不在这儿重算。
     m_miniBar = new QWidget(central);
 
-    QHBoxLayout *mini = new QHBoxLayout(m_miniBar);
-    mini->setContentsMargins(0, 0, 0, 0);
-    mini->setSpacing(10);
+    QVBoxLayout *miniRoot = new QVBoxLayout(m_miniBar);
+    miniRoot->setContentsMargins(0, 0, 0, 0);
+    miniRoot->setSpacing(9);
 
-    m_miniLabel = new QLabel(m_miniBar);
-    QFont miniFont = m_miniLabel->font();
-    miniFont.setPixelSize(14);
-    m_miniLabel->setFont(miniFont);
-    m_miniLabel->setTextInteractionFlags(Qt::NoTextInteraction);
+    // 卡片用 QFrame 而不是 QWidget：QWidget 直接用样式表设 background 是不画的
+    // （要么加 WA_StyledBackground，要么就换个能画的类）。QFrame 本来就支持。
+    QFrame *hero = new QFrame(m_miniBar);
+    hero->setObjectName("miniHero");
+    hero->setStyleSheet("#miniHero { background: #F9EDE5; border-radius: 10px; }");
+
+    QHBoxLayout *heroRow = new QHBoxLayout(hero);
+    heroRow->setContentsMargins(kMiniPad, 8, kMiniPad, 8);
+    heroRow->setSpacing(10);
+    m_miniHeroRow = heroRow;   // 算面板宽度时要跟着调右内边距，见 updateMini()
+
+    m_miniKey[0] = new QLabel("今天", hero);
+    m_miniKey[0]->setStyleSheet("color: #A8401A;");
+    m_miniKey[0]->setFont(miniFont(13, false));
+
+    m_miniVal[0] = new QLabel("—", hero);
+    m_miniVal[0]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_miniVal[0]->setTextFormat(Qt::RichText);   // 数字大、后面那个"次"要小一号
+    m_miniVal[0]->setStyleSheet("color: #A8401A;");
+    m_miniVal[0]->setFont(miniFont(22, true));
+
+    // 标签沉到基线附近，跟大数字视觉上对齐（不然小字会飘在数字顶上）
+    heroRow->addWidget(m_miniKey[0], 0, Qt::AlignBottom);
+    heroRow->addStretch();
+    heroRow->addWidget(m_miniVal[0], 0, Qt::AlignBottom);
+
+    // 下面三行：灰色小标题 + 深色数值，字号比上面小一号。
+    // 左右边距跟上面那张卡片保持一致（14），"今天"和"本周"这些标签才能左对齐。
+    QGridLayout *grid = new QGridLayout;
+    grid->setContentsMargins(kMiniPad, 0, kMiniPad, 0);
+    grid->setHorizontalSpacing(16);
+    grid->setVerticalSpacing(8);
+    // 这里**不能**给数值那一列设 stretch。面板比内容宽的时候，多出来的宽度会全落到
+    // 这一列上，而数值是右对齐的，于是数字被推到贴着右边——数据一少就特别明显，
+    // 看着像"文字全跑到右边去了"。列宽由 updateMini() 按文字长度定死，多余的白边
+    // 留在面板右边（miniBar 是靠左摆的，见下面 addWidget）。
+    m_miniGrid = grid;   // 面板宽度是按这个网格算的，见 updateMini()
+
+    // 三行固定顺序，跟 updateMini() 里 [1]~[3] 一一对应。
+    const char *keyText[3] = { "本周", "本次", "今天最热" };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        const int slot = i + 1;   // 数组第 0 格被上面那张卡片占了
+
+        m_miniKey[slot] = new QLabel(keyText[i], m_miniBar);
+        m_miniKey[slot]->setStyleSheet("color: #9A8C82;");
+        m_miniKey[slot]->setFont(miniFont(12, false));
+
+        m_miniVal[slot] = new QLabel("—", m_miniBar);
+        m_miniVal[slot]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_miniVal[slot]->setStyleSheet("color: #4A372E;");
+        m_miniVal[slot]->setFont(miniFont(13, true));
+
+        grid->addWidget(m_miniKey[slot], i, 0);
+        grid->addWidget(m_miniVal[slot], i, 1);
+    }
 
     m_btnRestore = new QPushButton("放大", m_miniBar);
     setupPill(m_btnRestore, 14, 30, 12);
+    m_btnRestore->setStyleSheet(primaryPillStyle());   // 覆盖掉 setupPill 里的浅色药丸样式
 
-    mini->addWidget(m_miniLabel, 1);
-    mini->addWidget(m_btnRestore);
+    miniRoot->addWidget(hero);
+    miniRoot->addLayout(grid);
+    miniRoot->addWidget(m_btnRestore);
 
+    // 面板的宽度不在这儿定，是 updateMini() 按当前文字长度算完再设的
+    // （布局自己报的最小宽度会漏掉数值列，见那边注释）。
     m_miniBar->setVisible(false);
 
     root->addWidget(m_topBar);
     root->addWidget(m_stack, 1);
-    root->addWidget(m_miniBar);
+    // 靠左摆：面板宽度是 updateMini() 按内容算的，可能比窗口窄（窗口有最小宽度下限，
+    // 不然标题栏放不下"使用统计"）。窄出来的那截留在右边当白边，不要让它撑开内容。
+    root->addWidget(m_miniBar, 0, Qt::AlignLeft);
 
     setCentralWidget(central);
 
@@ -258,9 +372,83 @@ void MainWindow::buildUi()
             this, &MainWindow::onNavClicked);
     connect(m_chkTop, &QCheckBox::toggled, this, &MainWindow::onTopMostToggled);
 
-    // 顶栏那个是可选中按钮，状态一变就切；窄条上那个是"点了就放大"，所以接 clicked。
+    // 顶栏那个是可选中按钮，状态一变就切；面板上那个是"点了就放大"，所以接 clicked。
     connect(m_btnMini,    &QPushButton::toggled, this, &MainWindow::onMiniToggled);
     connect(m_btnRestore, &QPushButton::clicked, this, &MainWindow::onRestoreClicked);
+}
+
+// 把键盘页那几个数字填进小面板。第 0 格是上面那张高亮卡片（今天），
+// 下面三格跟 buildUi() 里 keyText[] 的顺序一一对应。
+void MainWindow::updateMini()
+{
+    const KeyStats s = m_pageKeyboard->stats();
+
+    // 卡片里数字大、单位小，用富文本让"次"缩回去。
+    m_miniVal[0]->setText(QString("%1 <span style='font-size:12px'>次</span>")
+                          .arg(commaNum(s.today)));
+    m_miniVal[1]->setText(QString("%1 次 / %2 天").arg(commaNum(s.week)).arg(s.weekDays));
+    m_miniVal[2]->setText(QString("%1 次 · %2 · %3 次/分")
+                          .arg(commaNum(s.session))
+                          .arg(s.sessionDur)
+                          .arg(s.perMinute));
+    m_miniVal[3]->setText(s.hotCount > 0 ? QString("%1 %2").arg(s.hotKey).arg(commaNum(s.hotCount))
+                                         : QString("—"));
+
+    // ---- 面板宽度 ----
+    // 这一段必须自己量，两条都不能交给布局：
+    //   1) QLabel 报的最小宽度比实际渲染宽度小一两像素，面板一收窄，开头的字正好
+    //      被裁掉（"0 次 · 00:07 · 0 次/分"变成"次 · 00:07 · 0 次/分"）；
+    //   2) setFixedSize(layout->minimumSize()) 会把数值那一列整个漏掉。
+    // 字号是 QFont 设的，fontMetrics 量出来是准的；sizeHint 也一起取，取大的那个。
+
+    // 数值列：当前最长的那条数值
+    int valW = 0;
+    for (int i = 1; i < 4; ++i)
+    {
+        const QFontMetrics fm(m_miniVal[i]->font());
+        valW = qMax(valW, fm.horizontalAdvance(m_miniVal[i]->text()));
+        valW = qMax(valW, m_miniVal[i]->sizeHint().width());
+    }
+    valW += 4;
+    valW = ((valW + 3) / 4) * 4;   // 取整到 4 的倍数，省得位数一变面板就跟着抽一下
+
+    // 标签列：最长的那个标签
+    int keyW = 0;
+    for (int i = 1; i < 4; ++i)
+    {
+        const QFontMetrics fm(m_miniKey[i]->font());
+        keyW = qMax(keyW, fm.horizontalAdvance(m_miniKey[i]->text()));
+        keyW = qMax(keyW, m_miniKey[i]->sizeHint().width());
+    }
+
+    const int kPad = kMiniPad;   // 跟上面那张卡片一致，标签才对得齐
+    const int hsp  = m_miniGrid->horizontalSpacing();
+
+    // 面板宽度 = 内容宽度，但不小于 210——再窄窗口标题"使用统计"会被系统裁成"使用统…"。
+    const int contentW = kPad + keyW + hsp + valW + kPad;
+    const int barW     = qMax(contentW, 210);
+    const int slack    = barW - contentW;   // 多出来的宽度，全部当右边白边
+
+    // ★ 关键：数值那一列**不能**去分这些多出来的宽度。数值是右对齐的，列一宽，
+    // 数字就被推到贴着面板右边，看着像"数据全跑到右边去了"，连底下的"放大"按钮
+    // （宽度跟着面板走）也一起往右撑。所以把 slack 加到右内边距上，文字整体靠左。
+    m_miniGrid->setContentsMargins(kPad, 0, kPad + slack, 0);
+    m_miniGrid->setColumnMinimumWidth(1, valW);
+
+    // 上面那张卡片的右内边距得跟着一起挪，不然卡片里的数字和下面三行的数值对不齐。
+    m_miniHeroRow->setContentsMargins(kPad, 8, kPad + slack, 8);
+
+    m_miniBar->setFixedWidth(barW);
+
+    // 数据变长（位数多了）会让面板变宽。窗口是固定尺寸的，不跟着调的话面板会撑出
+    // 窗口外面，表现就是"数据一路往右跑"。所以这里同步一下。
+    if (m_mini && m_miniBar->isVisible())
+    {
+        const QSize ms = m_rootLayout->minimumSize();
+        const QSize want(qMax(ms.width(), 234), ms.height());   // 234 = 210 + 左右边距
+        if (size() != want)
+            setFixedSize(want);
+    }
 }
 
 void MainWindow::onNavClicked(int index)
@@ -271,12 +459,12 @@ void MainWindow::onNavClicked(int index)
 
 void MainWindow::onTick()
 {
-    // 缩小之后界面上只剩键盘那一行，所以固定刷键盘页；
+    // 缩小之后界面上只剩那个小面板，所以固定刷键盘页；
     // 另外两页这会儿根本看不见，刷了也是白算。
     if (m_mini)
     {
         m_pageKeyboard->refresh();
-        m_miniLabel->setText(m_pageKeyboard->statsText());
+        updateMini();
         return;
     }
 
@@ -319,7 +507,7 @@ void MainWindow::onMiniToggled(bool on)
 
 void MainWindow::onRestoreClicked()
 {
-    // 窄条上那个"放大"。按钮本身不是可选中的，状态以 m_btnMini 为准，
+    // 面板上那个"放大"。按钮本身不是可选中的，状态以 m_btnMini 为准，
     // 这里只负责把它翻回去，setChecked 会带着 m_mini 一起同步。
     if (m_btnMini->isChecked())
         m_btnMini->setChecked(false);
@@ -329,8 +517,8 @@ void MainWindow::onRestoreClicked()
 
 // 缩小 / 恢复。
 //
-// 缩小之后界面上只剩一条窄条：键盘那行统计 + 一个"放大"按钮。
-// 切页药丸、置顶勾选框、三个页面全部藏起来，窗口高度也跟着收紧成一条。
+// 缩小之后界面上只剩一个小面板：几行"标题 + 数值"竖着排，底下一条"放大"。
+// 切页药丸、置顶勾选框、三个页面全部藏起来，窗口也跟着收成面板那么大。
 //
 // 记录本身不受影响——钩子和采样定时器都在数据模块自己的手里，跟界面显示无关。
 void MainWindow::setMini(bool on)
@@ -342,7 +530,7 @@ void MainWindow::setMini(bool on)
     m_mini = on;
 
     // 两个按钮是一件事的两面。顶栏那个是可选中按钮（显示"现在缩着"），
-    // 窄条上那个是一次性动作，所以只有前者需要同步状态。
+    // 面板上那个是一次性动作，所以只有前者需要同步状态。
     if (m_btnMini->isChecked() != on)
         m_btnMini->setChecked(on);
 
@@ -357,28 +545,21 @@ void MainWindow::setMini(bool on)
     m_stack->setVisible(!on);
     m_miniBar->setVisible(on);
 
-    // 先把上一次设的高度限制解开，不然 setFixedHeight 设过的值会卡住不放
-    setMinimumHeight(0);
-    setMaximumHeight(QWIDGETSIZE_MAX);
+    // 先把上一次设的尺寸限制解开，不然 setFixedSize 设过的值会卡住不放
+    setMinimumSize(0, 0);
+    setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
 
     if (on)
     {
-        // 先把文字刷出来再量高度：窄条的高度是按内容算的
-        m_pageKeyboard->refresh();
-        m_miniLabel->setText(m_pageKeyboard->statsText());
-
+        // 最大化的窗口不认 setFixedSize，得先还原。updateMini() 里会设固定尺寸，
+        // 所以这步必须在它前面。
         if (m_fullMaxed)
-            showNormal();   // 最大化的窗口不认 setFixedHeight
+            showNormal();
 
-        // 窄条要多高，交给布局自己算。
-        //
-        // 手算这条路走过，两个坑：一是控件从建出来就一直藏着没显示过，样式表还没
-        // "落到"它身上，sizeHint 给的是假值（按钮报 14，实际要 50）；二是
-        // QWidget::contentsMargins() 在这儿取不到布局的边距（实测返回全 0）。
-        // 布局的 minimumSize() 把内边距、字号、按钮尺寸全算进去了，而且会自动
-        // 忽略藏起来的控件（顶栏和三个页面这会儿都是隐藏的），直接用最省事。
-        const int h = m_rootLayout->minimumSize().height();
-        setFixedHeight(h);
+        // 先把数字填上再量尺寸：面板的大小是按内容算的。
+        // updateMini() 自己会调 setFixedSize（它同时负责数据变长时的同步）。
+        m_pageKeyboard->refresh();
+        updateMini();
     }
     else
     {

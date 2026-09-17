@@ -42,18 +42,18 @@ void KeyboardPage::refresh()
 {
     m_heat->refresh();
 
-    const quint64 today    = m_hook->todayTotal();
-    const quint64 all      = m_hook->allTotal();
-    const quint64 session  = (all >= m_baseAll) ? (all - m_baseAll) : all;
-    const int     dayCount = m_hook->days().size();
+    m_num.today    = m_hook->todayTotal();
+    m_num.week     = m_hook->allTotal();
+    m_num.weekDays = m_hook->days().size();
+    m_num.session  = (m_num.week >= m_baseAll) ? (m_num.week - m_baseAll) : m_num.week;
 
-    const qint64  secs = m_clock.elapsed() / 1000;
-    const QString dur  = QString("%1:%2")
-                         .arg(secs / 60, 2, 10, QChar('0'))
-                         .arg(secs % 60, 2, 10, QChar('0'));
+    const qint64 secs = m_clock.elapsed() / 1000;
+    m_num.sessionDur = QString("%1:%2")
+                       .arg(secs / 60, 2, 10, QChar('0'))
+                       .arg(secs % 60, 2, 10, QChar('0'));
 
     const double minutes = secs / 60.0;
-    const double kpm     = (minutes > 0.05) ? (double(session) / minutes) : 0.0;
+    m_num.perMinute = (minutes > 0.05) ? int(double(m_num.session) / minutes + 0.5) : 0;
 
     // 找出今天按得最多的那个键
     int     hotVk    = -1;
@@ -68,18 +68,18 @@ void KeyboardPage::refresh()
         }
     }
 
-    const QString hot = (hotVk < 0)
-                        ? QString("—")
-                        : QString("%1 (%2)").arg(idxName(hotVk)).arg(hotCount);
+    m_num.hotKey   = (hotVk < 0) ? QString("—") : idxName(hotVk);
+    m_num.hotCount = hotCount;
 
     // 数据是按周存的，内存里只有本周这一份，所以这里就是"本周"。
     // 写"累计"会让人以为是从头到尾的总数，不准。
     m_stats->setText(QString("今天 %1 次　·　本周 %2 次 / %3 天　·　本次 %4 次（%5，%6 次/分钟）　·　今天最热 %7")
-                     .arg(today)
-                     .arg(all)
-                     .arg(dayCount)
-                     .arg(session)
-                     .arg(dur)
-                     .arg(kpm, 0, 'f', 0)
-                     .arg(hot));
+                     .arg(m_num.today)
+                     .arg(m_num.week)
+                     .arg(m_num.weekDays)
+                     .arg(m_num.session)
+                     .arg(m_num.sessionDur)
+                     .arg(m_num.perMinute)
+                     .arg(hotCount > 0 ? QString("%1 (%2)").arg(m_num.hotKey).arg(m_num.hotCount)
+                                       : QString("—")));
 }

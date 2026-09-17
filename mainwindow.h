@@ -14,6 +14,8 @@ class QStackedWidget;
 class QPushButton;
 class QCheckBox;
 class QLabel;
+class QGridLayout;
+class QHBoxLayout;
 class QTimer;
 class QVBoxLayout;
 
@@ -47,7 +49,8 @@ private slots:
 private:
     void buildUi();
     bool saveToDisk();
-    void setMini(bool on);      // 缩小 / 恢复。两个按钮和双击都走它
+    void setMini(bool on);      // 缩小 / 恢复
+    void updateMini();          // 把键盘页那几个数字填进小面板
 
     KeyboardHook    *m_hook;
     AppTracker      *m_tracker;
@@ -64,14 +67,19 @@ private:
     HistoryPage     *m_pageHistory;
 
     // ---- 缩小模式 ----
-    // 整排顶栏（切页药丸 + 置顶 + 缩小按钮）收起来，只留一条窄条：
-    // 键盘那行统计 + 一个"放大"按钮。窗口高度跟着收成一条。
+    // 整排顶栏（切页药丸 + 置顶 + 缩小按钮）收起来，换成一个小面板：
+    // 几行"标题 + 数值"竖着排，底下一条"放大"。
+    // 早先版本是收成一条和窗口一样宽的窄条，横在屏幕顶上会压住别人窗口的
+    // 标题栏按钮，所以改成这么个小方块。
     QWidget         *m_topBar;      // 顶栏整行，缩小时整块藏掉
     QPushButton     *m_btnMini;     // 顶栏右边的"缩小"
-    QWidget         *m_miniBar;     // 缩小后那条窄条
-    QLabel          *m_miniLabel;   // 窄条上的统计文字
-    QPushButton     *m_btnRestore;  // 窄条右边的"放大"
-    QVBoxLayout     *m_rootLayout;  // 中央控件的根布局，缩小时要问它边距
+    QWidget         *m_miniBar;     // 缩小后那个小面板
+    QGridLayout     *m_miniGrid;    // 面板里那三行的网格，算宽度要用
+    QHBoxLayout     *m_miniHeroRow; // 上面那张卡片里的一行，算宽度也要用
+    QLabel          *m_miniKey[4];  // 面板左边的灰色小标题
+    QLabel          *m_miniVal[4];  // 面板右边对应的数值
+    QPushButton     *m_btnRestore;  // 面板底部的"放大"
+    QVBoxLayout     *m_rootLayout;  // 中央控件的根布局，缩小时要问它尺寸
     bool             m_mini;
     QSize            m_fullSize;    // 进缩小模式前的窗口尺寸，恢复时用
     bool             m_fullMaxed;   // 进缩小模式前是不是最大化的
