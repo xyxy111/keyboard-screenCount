@@ -2,6 +2,7 @@
 #include "apptimewidgets.h"
 #include "appweeks.h"
 #include "keyheatwidget.h"
+#include "theme.h"
 
 #include <QFont>
 #include <QHBoxLayout>
@@ -25,16 +26,24 @@ static const int kCellGap = 6;
 
 // 翻页按钮的样式。跟切页那排药丸一个路子：颜色进样式表，尺寸不进。
 // 尺寸用 sizeHint() 量（见 setupWeekButton），理由和 navStyle 那段一样。
+// 颜色从当前这套配色里取，所以换风格的时候这个函数要重新调一遍
+// （见 HistoryPage::applyTheme）。
 static QString weekBtnStyle()
 {
-    return "QPushButton {"
-           "  background: #F2ECE7;"
-           "  color: #6B5A50;"
-           "  border: none;"
-           "  border-radius: 9px;"
-           "}"
-           "QPushButton:hover { background: #E8DED6; }"
-           "QPushButton:disabled { color: #C6BCB4; background: #F8F5F2; }";
+    const Theme &t = theme();
+    return QString("QPushButton {"
+                   "  background: %1;"
+                   "  color: %2;"
+                   "  border: none;"
+                   "  border-radius: 9px;"
+                   "}"
+                   "QPushButton:hover { background: %3; }"
+                   "QPushButton:disabled { color: %4; background: %5; }")
+           .arg(t.surface.name())
+           .arg(t.textNormal.name())
+           .arg(t.surfaceHover.name())
+           .arg(t.textFaint.name())
+           .arg(t.surfaceSoft.name());
 }
 
 static void setupWeekButton(QPushButton *b)
@@ -52,7 +61,11 @@ static void setupWeekButton(QPushButton *b)
 }
 
 // 小标题那行灰字。默认字号（9pt ≈ 12px）在高分屏上太小了，统一抬到 14px。
-static const char *kCaptionStyle = "color: #8A7E74; font-size: 14px;";
+// 颜色跟着配色走，所以这儿是个函数、不是常量字符串。
+static QString captionStyle()
+{
+    return QString("color: %1; font-size: 14px;").arg(theme().textMuted.name());
+}
 
 // ==================== 七天日期条 ====================
 
@@ -141,25 +154,25 @@ void WeekBar::paintEvent(QPaintEvent *)
         // 底色。选中 = 主色实心，还没到的日子 = 最浅，其余 = 中间那档。
         p.setPen(Qt::NoPen);
         if (selected)
-            p.setBrush(QColor(0xA8, 0x40, 0x1A));
+            p.setBrush(theme().primary);
         else if (future)
-            p.setBrush(QColor(0xF8, 0xF5, 0xF2));
+            p.setBrush(theme().surfaceSoft);
         else
-            p.setBrush(QColor(0xF2, 0xEC, 0xE7));
+            p.setBrush(theme().surface);
         p.drawRoundedRect(cell, 8, 8);
 
         // 今天单独描一圈边。选中和今天是两件事，得能同时看出来。
         if (isToday && !selected)
         {
             p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(QColor(0xE2, 0x70, 0x4A), 1.5));
+            p.setPen(QPen(theme().accent, 1.5));
             p.drawRoundedRect(cell.adjusted(0.75, 0.75, -0.75, -0.75), 8, 8);
         }
 
-        const QColor mainColor = selected ? QColor(0xFF, 0xFF, 0xFF)
-                                          : (future ? QColor(0xC4, 0xBA, 0xB2) : QColor(0x3A, 0x2A, 0x22));
-        const QColor subColor  = selected ? QColor(0xF7, 0xDD, 0xD1)
-                                          : (future ? QColor(0xD2, 0xC9, 0xC1) : QColor(0x8A, 0x7E, 0x74));
+        const QColor mainColor = selected ? theme().onPrimary
+                                          : (future ? theme().textFaint : theme().textStrong);
+        const QColor subColor  = selected ? theme().onPrimarySoft
+                                          : (future ? theme().textFaint : theme().textMuted);
 
         f.setPixelSize(13);
         p.setFont(f);
@@ -215,7 +228,7 @@ HistoryPage::HistoryPage(KeyboardHook *hook, AppTracker *tracker, QWidget *paren
 
     m_range = new QLabel(this);
     m_range->setAlignment(Qt::AlignCenter);
-    m_range->setStyleSheet("color: #8A7E74; font-size: 14px;");
+    m_range->setStyleSheet(captionStyle());
 
     m_bar = new WeekBar(this);
     m_bar->setFixedHeight(76);   // 三行字（周几 / 日期 / 次数），矮了会挤在一起
@@ -231,8 +244,8 @@ HistoryPage::HistoryPage(KeyboardHook *hook, AppTracker *tracker, QWidget *paren
     // 而且会把热力图和时间线挤矮。挂到各自的小标题上，信息一点没少。
     m_capKeys = new QLabel("键盘热力图", this);
     m_capTime = new QLabel("使用时间", this);
-    m_capKeys->setStyleSheet(kCaptionStyle);
-    m_capTime->setStyleSheet(kCaptionStyle);
+    m_capKeys->setStyleSheet(captionStyle());
+    m_capTime->setStyleSheet(captionStyle());
 
     m_heat = new KeyHeatWidget(this);
 
@@ -264,6 +277,21 @@ HistoryPage::HistoryPage(KeyboardHook *hook, AppTracker *tracker, QWidget *paren
     m_curWeek  = m_week;
 
     refresh();
+}
+
+// 换了配色之后，把这一页上"颜色写在样式表里"的东西重设一遍。
+// 自绘的那几块（日期条、热力图、时间线）不用管——它们画的时候直接去问 theme()，
+// 外面调一次 update() 就重画了。
+void HistoryPage::applyTheme()
+{
+    // 只重设样式表，不重跑 setupWeekButton——那个还会按 sizeHint 重设最小尺寸，
+    // 而这一页这会儿可能正被 QStackedWidget 藏着，sizeHint 未必准。
+    // 换配色不改字体，尺寸本来也不该动。
+    m_btnPrev->setStyleSheet(weekBtnStyle());
+    m_btnNext->setStyleSheet(weekBtnStyle());
+    m_range->setStyleSheet(captionStyle());
+    m_capKeys->setStyleSheet(captionStyle());
+    m_capTime->setStyleSheet(captionStyle());
 }
 
 void HistoryPage::onDateClicked(const QDate &d)

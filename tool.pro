@@ -22,6 +22,7 @@ win32: DEFINES += _WIN32_WINNT=0x0600
 SOURCES += \
     main.cpp \
     mainwindow.cpp \
+    theme.cpp \
     keyboardhook.cpp \
     keyheatwidget.cpp \
     keyboardpage.cpp \
@@ -33,6 +34,7 @@ SOURCES += \
 
 HEADERS += \
     mainwindow.h \
+    theme.h \
     keyboardhook.h \
     keyheatwidget.h \
     keyboardpage.h \

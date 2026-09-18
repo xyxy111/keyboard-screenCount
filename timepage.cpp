@@ -1,10 +1,17 @@
 #include "timepage.h"
 #include "apptracker.h"
 #include "apptimewidgets.h"
+#include "theme.h"
 
 #include <QFont>
 #include <QLabel>
 #include <QVBoxLayout>
+
+// 小标题那行灰字。颜色跟着配色走，所以这儿是个函数、不是常量字符串。
+static QString captionStyle()
+{
+    return QString("color: %1; font-size: 14px;").arg(theme().textMuted.name());
+}
 
 // 界面二：今天的前台程序时长。
 //
@@ -16,6 +23,8 @@ TimePage::TimePage(AppTracker *tracker, QWidget *parent)
     , m_line(nullptr)
     , m_rank(nullptr)
     , m_info(nullptr)
+    , m_capLine(nullptr)
+    , m_capRank(nullptr)
 {
     m_info = new QLabel(this);
     m_info->setWordWrap(true);
@@ -23,10 +32,9 @@ TimePage::TimePage(AppTracker *tracker, QWidget *parent)
     infoFont.setPixelSize(14);   // 默认那档（9pt ≈ 12px）在高分屏上看着太小
     m_info->setFont(infoFont);
 
-    QLabel *cap1 = new QLabel("24 小时时间线（一根柱子一小时，满格 = 整整一小时）", this);
-    QLabel *cap2 = new QLabel("今天的程序时长排行", this);
-    cap1->setStyleSheet("color: #8A7E74; font-size: 14px;");
-    cap2->setStyleSheet("color: #8A7E74; font-size: 14px;");
+    m_capLine = new QLabel("24 小时时间线（一根柱子一小时，满格 = 整整一小时）", this);
+    m_capRank = new QLabel("今天的程序时长排行", this);
+    applyTheme();
 
     m_line = new TimeLineWidget(this);
     m_line->setMinimumHeight(160);
@@ -37,10 +45,20 @@ TimePage::TimePage(AppTracker *tracker, QWidget *parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(6);
     root->addWidget(m_info);
-    root->addWidget(cap1);
+    root->addWidget(m_capLine);
     root->addWidget(m_line, 1);   // 剩下的高度全给时间线
-    root->addWidget(cap2);
+    root->addWidget(m_capRank);
     root->addWidget(m_rank);      // 排行条自己撑高度，不参与拉伸
+}
+
+// 只改字色，不动字号——字号是 QFont 设的，往样式表里塞 font-size 会让
+// "算宽度"和"画字"用两套字体（见 mainwindow.cpp 里标签栏那段注释）。
+void TimePage::applyTheme()
+{
+    const QString info = QString("color: %1;").arg(theme().textStrong.name());
+    m_info->setStyleSheet(info);
+    m_capLine->setStyleSheet(captionStyle());
+    m_capRank->setStyleSheet(captionStyle());
 }
 
 void TimePage::refresh()

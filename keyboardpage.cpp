@@ -1,6 +1,7 @@
 #include "keyboardpage.h"
 #include "keyboardhook.h"
 #include "keyheatwidget.h"
+#include "theme.h"
 
 #include <QLabel>
 #include <QVBoxLayout>
@@ -20,6 +21,7 @@ KeyboardPage::KeyboardPage(KeyboardHook *hook, QWidget *parent)
     QFont statsFont = m_stats->font();
     statsFont.setPixelSize(14);   // 默认那档（9pt ≈ 12px）在高分屏上看着太小
     m_stats->setFont(statsFont);
+    applyTheme();
 
     QVBoxLayout *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
@@ -36,6 +38,13 @@ KeyboardPage::KeyboardPage(KeyboardHook *hook, QWidget *parent)
 QString KeyboardPage::statsText() const
 {
     return m_stats->text();
+}
+
+// 只改字色，不动字号——字号是用 QFont 设的，这里往样式表里塞 font-size
+// 反而会让"算宽度"和"画字"用两套字体（见 mainwindow.cpp 里标签栏那段注释）。
+void KeyboardPage::applyTheme()
+{
+    m_stats->setStyleSheet(QString("color: %1;").arg(theme().textStrong.name()));
 }
 
 void KeyboardPage::refresh()

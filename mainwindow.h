@@ -16,12 +16,15 @@ class QCheckBox;
 class QLabel;
 class QGridLayout;
 class QHBoxLayout;
+class QFrame;
 class QTimer;
 class QVBoxLayout;
+class ThemePicker;   // 定义在 mainwindow.cpp 里，就是右上角那排配色圆点
 
-// 主窗口。本身不画任何数据，只负责两件事：
+// 主窗口。本身不画任何数据，只负责三件事：
 //   1. 管着底下所有数据模块（键盘钩子 + 前台程序时长）
 //   2. 顶上那排切换按钮 + 一个 QStackedWidget，切换各个界面
+//   3. 换配色：把界面上那些"颜色写在样式表里"的控件重设一遍
 //
 // 记录是常开的，界面上没有开始/暂停/清空/存盘这些按钮——那些都是自动做的。
 // 关掉窗口就是退出程序。早先版本会收进系统托盘接着在后台统计，但从 IDE 里
@@ -49,8 +52,9 @@ private slots:
 private:
     void buildUi();
     bool saveToDisk();
-    void setMini(bool on);      // 缩小 / 恢复
-    void updateMini();          // 把键盘页那几个数字填进小面板
+    void setMini(bool on);        // 缩小 / 恢复
+    void updateMini();            // 把键盘页那几个数字填进小面板
+    void applyTheme(int index);   // 换一套配色：存配置 + 重设样式 + 重画
 
     KeyboardHook    *m_hook;
     AppTracker      *m_tracker;
@@ -65,15 +69,17 @@ private:
     KeyboardPage    *m_pageKeyboard;
     TimePage        *m_pageTime;
     HistoryPage     *m_pageHistory;
+    QWidget         *m_central;     // 中央控件，窗口底色画在它身上
 
     // ---- 缩小模式 ----
-    // 整排顶栏（切页药丸 + 置顶 + 缩小按钮）收起来，换成一个小面板：
+    // 整排顶栏（切页药丸 + 置顶 + 配色 + 缩小按钮）收起来，换成一个小面板：
     // 几行"标题 + 数值"竖着排，底下一条"放大"。
     // 早先版本是收成一条和窗口一样宽的窄条，横在屏幕顶上会压住别人窗口的
     // 标题栏按钮，所以改成这么个小方块。
     QWidget         *m_topBar;      // 顶栏整行，缩小时整块藏掉
     QPushButton     *m_btnMini;     // 顶栏右边的"缩小"
     QWidget         *m_miniBar;     // 缩小后那个小面板
+    QFrame          *m_miniHero;    // 面板顶上那张高亮卡片（"今天"）
     QGridLayout     *m_miniGrid;    // 面板里那三行的网格，算宽度要用
     QHBoxLayout     *m_miniHeroRow; // 上面那张卡片里的一行，算宽度也要用
     QLabel          *m_miniKey[4];  // 面板左边的灰色小标题
@@ -85,6 +91,7 @@ private:
     bool             m_fullMaxed;   // 进缩小模式前是不是最大化的
 
     QCheckBox       *m_chkTop;
+    ThemePicker     *m_themePicker; // 右上角那排配色圆点
     QTimer          *m_timer;
     QTimer          *m_saveTimer;
 

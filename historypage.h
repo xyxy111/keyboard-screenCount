@@ -60,6 +60,9 @@ public:
     // 定时器叫的。当前这一周的数据一直在涨，所以日期条和下面的图都要按需重算。
     void refresh();
 
+    // 换配色之后由主窗口叫一下：把翻页按钮和几个小标题的样式重设一遍。
+    void applyTheme();
+
 private slots:
     void onDateClicked(const QDate &d);
     void onPrevWeek();

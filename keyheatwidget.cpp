@@ -1,5 +1,6 @@
 #include "keyheatwidget.h"
 #include "keyboardhook.h"
+#include "theme.h"
 
 #include <QPainter>
 #include <QFontMetrics>
@@ -133,24 +134,15 @@ const int kNumKeys = int(sizeof(kKeys) / sizeof(kKeys[0]));
 }  // namespace
 
 // 次数 -> 颜色。t 是 0~1 的归一化热度。
-// 一条暖橙色阶分五档，从"几乎不敲"的粉白一路到"敲爆了"的深砖红。
-// 注意整条色阶的色相基本是钉死的（都在 15°~25° 这个暖橙区间），
-// 只靠明度和饱和度拉开层次。之前那版是让色相从蓝跑到红，
-// 虽然也是渐变，但跨了好几个色相，看着花。
+// 色阶本身写在 theme.cpp 里，每套配色一条五档的，从"几乎不敲"的极浅一路到
+// "敲爆了"的主色。注意每一套内部色相都是钉死的，只靠明度和饱和度拉开层次——
+// 之前那版是让色相从蓝跑到红，虽然也是渐变，但跨了好几个色相，看着花。
 QColor heatColor(double t)
 {
-    static const QColor ramp[5] = {
-        QColor(0xFD, 0xF1, 0xEB),   // 几乎不敲
-        QColor(0xF5, 0xC8, 0xB1),
-        QColor(0xEF, 0xA0, 0x7A),
-        QColor(0xE2, 0x70, 0x4A),
-        QColor(0xA8, 0x40, 0x1A),   // 敲爆了
-    };
-
     int idx = int(t * 5.0);
     if (idx < 0) idx = 0;
     if (idx > 4) idx = 4;
-    return ramp[idx];
+    return theme().heat[idx];
 }
 
 double heatNorm(quint64 c, quint64 maxC)
@@ -267,10 +259,10 @@ void KeyHeatWidget::paintEvent(QPaintEvent *)
         p.setBrush(bg);
         p.drawRoundedRect(r, radius, radius);
 
-        // 浅色档配深棕字、深色档配白字。深棕是暖调而不是纯黑，
-        // 纯黑压在橙色上会显得很突兀。
+        // 浅色档配深色字、深色档配白字。深色那个是跟着主色走的暗色而不是纯黑，
+        // 纯黑压在彩色键帽上会显得很突兀。
         const int    lum = (bg.red() * 299 + bg.green() * 587 + bg.blue() * 114) / 1000;
-        const QColor fg  = (lum > 150) ? QColor(0x6B, 0x3A, 0x26) : QColor(0xFF, 0xFF, 0xFF);
+        const QColor fg  = (lum > 150) ? theme().heatInkDark : theme().heatInkLight;
         p.setPen(fg);
 
         // 键名和次数分两行居中。文字要是比键帽还宽就临时缩一点，
@@ -316,7 +308,7 @@ void KeyHeatWidget::paintEvent(QPaintEvent *)
     QFont lf = font();
     lf.setPixelSize(qBound(11, int(unit * 0.22), 18));
     p.setFont(lf);
-    p.setPen(QColor(0x8A, 0x5A, 0x48));
+    p.setPen(theme().heatLegend);
     p.drawText(QRectF(lgX - 100, lgY - 6, 94, lgH + 12),
                Qt::AlignRight | Qt::AlignVCenter, QString("几乎不敲"));
     p.drawText(QRectF(lgX + lgW + 6, lgY - 6, 94, lgH + 12),

@@ -4,6 +4,7 @@
 #include "keyboardhook.h"
 #include "keyboardpage.h"
 #include "historypage.h"
+#include "theme.h"
 #include "timepage.h"
 
 #include <QButtonGroup>
@@ -18,6 +19,7 @@
 #include <QLabel>
 #include <QMargins>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
@@ -26,6 +28,7 @@
 #include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <functional>
 
 // 数据放在 exe 旁边的"历史数据"文件夹里，一周一个文件，文件名带上日期区间，
 // 比如 keyheat-2026-09-14_2026-09-20.dat。关掉程序自动存，下次打开自动读回来。
@@ -35,9 +38,11 @@ static QString dataDir()
 }
 
 // 程序图标：拿 QPainter 现画一个 32x32 的小键盘，省得带资源文件。
-// 配色跟热力图那套暖橙保持一致。
+// 配色跟当前这套走，所以换配色的时候要重画一次（见 MainWindow::applyTheme）。
 static QIcon makeAppIcon()
 {
+    const Theme &t = theme();
+
     QPixmap pm(32, 32);
     pm.fill(Qt::transparent);
 
@@ -45,10 +50,10 @@ static QIcon makeAppIcon()
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setPen(Qt::NoPen);
 
-    p.setBrush(QColor(0xA8, 0x40, 0x1A));
+    p.setBrush(t.primary);
     p.drawRoundedRect(QRectF(2.0, 7.0, 28.0, 18.0), 3.5, 3.5);
 
-    p.setBrush(QColor(0xFD, 0xF1, 0xEB));
+    p.setBrush(t.heat[0]);
     for (int r = 0; r < 3; ++r)
     {
         for (int c = 0; c < 5; ++c)
@@ -57,7 +62,7 @@ static QIcon makeAppIcon()
     return QIcon(pm);
 }
 
-// 顶上那排页面切换按钮。默认那套 Windows 标签又方又硬，跟这个界面的暖色扁平风
+// 顶上那排页面切换按钮。默认那套 Windows 标签又方又硬，跟这个界面的扁平风
 // 不搭，所以用样式表重画成一排圆角药丸，选中的那个填主色。
 //
 // 这里用普通按钮而不是 QTabWidget：QTabBar 的标签是"子控件"，给子控件设
@@ -70,28 +75,39 @@ static QIcon makeAppIcon()
 // 量出文字本身的尺寸再加一圈——sizeHint 走的是逻辑像素，Qt 会按缩放比正确放大。
 static QString navStyle()
 {
-    return "QPushButton {"
-           "  background: #F2ECE7;"
-           "  color: #6B5A50;"
-           "  border: none;"
-           "  border-radius: 10px;"
-           "}"
-           "QPushButton:hover { background: #E8DED6; }"
-           "QPushButton:checked { background: #A8401A; color: #FFFFFF; }";
+    const Theme &t = theme();
+    return QString("QPushButton {"
+                   "  background: %1;"
+                   "  color: %2;"
+                   "  border: none;"
+                   "  border-radius: 10px;"
+                   "}"
+                   "QPushButton:hover { background: %3; }"
+                   "QPushButton:checked { background: %4; color: %5; }")
+           .arg(t.surface.name())
+           .arg(t.textNormal.name())
+           .arg(t.surfaceHover.name())
+           .arg(t.primary.name())
+           .arg(t.onPrimary.name());
 }
 
 // 缩小面板底下那个"放大"。它是缩小状态下唯一的操作，所以填主色，
 // 跟顶栏那一排浅色药丸区分开——整块面板都是淡淡的，得有个落点。
 static QString primaryPillStyle()
 {
-    return "QPushButton {"
-           "  background: #A8401A;"
-           "  color: #FFFFFF;"
-           "  border: none;"
-           "  border-radius: 10px;"
-           "}"
-           "QPushButton:hover { background: #8F3515; }"
-           "QPushButton:pressed { background: #77290F; }";
+    const Theme &t = theme();
+    return QString("QPushButton {"
+                   "  background: %1;"
+                   "  color: %2;"
+                   "  border: none;"
+                   "  border-radius: 10px;"
+                   "}"
+                   "QPushButton:hover { background: %3; }"
+                   "QPushButton:pressed { background: %4; }")
+           .arg(t.primary.name())
+           .arg(t.onPrimary.name())
+           .arg(t.primaryHover.name())
+           .arg(t.primaryPressed.name());
 }
 
 // 四位数往上加千分位。手写一遍而不用 QLocale：QLocale 给什么分隔符
@@ -141,6 +157,128 @@ static void setupPill(QPushButton *b, int pixelSize, int padX, int padY)
     b->setMinimumSize(hint.width() + padX, hint.height() + padY);
 }
 
+// ==================== 右上角那排配色圆点 ====================
+
+// 一个圆点一套配色，点一下就换。
+//
+// 没用下拉框：一来 QComboBox 那个弹出列表得另外写一套样式表才不难看，
+// 二来把每套的主色直接画出来比列五个名字直观——点之前就知道会变成什么样。
+//
+// 这个类只在 mainwindow.cpp 里用，所以没走 Q_OBJECT + 信号那一套，
+// 一个回调就够了，省得为它单开一个 moc 单元。
+class ThemePicker : public QWidget
+{
+public:
+    explicit ThemePicker(QWidget *parent = nullptr);
+
+    std::function<void(int)> onPick;   // 点了哪个圆点
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+
+private:
+    int dotAt(int x) const;   // 横坐标落在第几个圆点上，没落在上面返回 -1
+    int dotX(int i) const;    // 第 i 个圆点的圆心横坐标
+
+    int m_hover;
+};
+
+// 圆点直径和间距。都是逻辑像素，Qt 会按屏幕缩放比放大。
+static const int kDotSize = 16;
+static const int kDotGap  = 8;
+
+ThemePicker::ThemePicker(QWidget *parent)
+    : QWidget(parent)
+    , m_hover(-1)
+{
+    setFocusPolicy(Qt::NoFocus);   // 钩子是全局的，界面上的东西都别抢焦点
+    setCursor(Qt::PointingHandCursor);
+    setMouseTracking(true);        // 不按键也要收到 move 事件，才做得出悬停效果
+
+    const int n = themeCount();
+    setFixedSize(n * kDotSize + (n - 1) * kDotGap, kDotSize + 8);
+}
+
+int ThemePicker::dotX(int i) const
+{
+    return i * (kDotSize + kDotGap) + kDotSize / 2;
+}
+
+int ThemePicker::dotAt(int x) const
+{
+    for (int i = 0; i < themeCount(); ++i)
+    {
+        if (qAbs(x - dotX(i)) <= kDotSize / 2)
+            return i;
+    }
+    return -1;
+}
+
+void ThemePicker::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    const int cy = height() / 2;
+
+    for (int i = 0; i < themeCount(); ++i)
+    {
+        const QRectF r(dotX(i) - kDotSize / 2.0, cy - kDotSize / 2.0, kDotSize, kDotSize);
+
+        // 鼠标划过去先铺一层浅底，让人知道这儿能点
+        if (i == m_hover)
+        {
+            p.setPen(Qt::NoPen);
+            p.setBrush(theme().surfaceHover);
+            p.drawEllipse(r.adjusted(-4, -4, 4, 4));
+        }
+
+        p.setPen(Qt::NoPen);
+        p.setBrush(themeAt(i).primary);
+        p.drawEllipse(r);
+
+        // 正在用的那一套描一圈，跟别的区分开
+        if (i == themeIndex())
+        {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(theme().textStrong, 1.5));
+            p.drawEllipse(r.adjusted(-3, -3, 3, 3));
+        }
+    }
+}
+
+void ThemePicker::mousePressEvent(QMouseEvent *event)
+{
+    const int i = dotAt(event->x());
+    if (i >= 0 && onPick)
+        onPick(i);
+}
+
+void ThemePicker::mouseMoveEvent(QMouseEvent *event)
+{
+    const int i = dotAt(event->x());
+    if (i == m_hover)
+        return;
+
+    m_hover = i;
+    setToolTip(i >= 0 ? themeName(i) : QString());
+    update();
+}
+
+void ThemePicker::leaveEvent(QEvent *)
+{
+    if (m_hover < 0)
+        return;
+
+    m_hover = -1;
+    update();
+}
+
+// ==================== 主窗口 ====================
+
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_hook(nullptr)
@@ -149,9 +287,11 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pageKeyboard(nullptr)
     , m_pageTime(nullptr)
     , m_pageHistory(nullptr)
+    , m_central(nullptr)
     , m_topBar(nullptr)
     , m_btnMini(nullptr)
     , m_miniBar(nullptr)
+    , m_miniHero(nullptr)
     , m_miniGrid(nullptr)
     , m_miniHeroRow(nullptr)
     , m_btnRestore(nullptr)
@@ -159,6 +299,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_mini(false)
     , m_fullMaxed(false)
     , m_chkTop(nullptr)
+    , m_themePicker(nullptr)
     , m_timer(nullptr)
     , m_saveTimer(nullptr)
     , m_lastSavedKeys(0)
@@ -168,6 +309,13 @@ MainWindow::MainWindow(QWidget *parent)
     {
         m_miniKey[i] = nullptr;
         m_miniVal[i] = nullptr;
+    }
+
+    // 上次选的是哪套配色。得在建界面之前定下来——所有样式都是建的时候一次性
+    // 设好的，建完再改就得整个重刷一遍。
+    {
+        QSettings settings("KeyHeat", "KeyHeatTool");
+        setThemeIndex(settings.value("theme", 0).toInt());
     }
 
     m_hook    = new KeyboardHook(dataDir(), this);
@@ -209,29 +357,32 @@ MainWindow::~MainWindow()
 
 void MainWindow::buildUi()
 {
-    QWidget *central = new QWidget(this);
+    m_central = new QWidget(this);
+    // 起个名字是给样式表当选择器用：窗口底色那条规则只认这个名字，
+    // 不然样式表会往下灌到所有子控件身上。
+    m_central->setObjectName("centralRoot");
 
-    QVBoxLayout *root = new QVBoxLayout(central);
+    QVBoxLayout *root = new QVBoxLayout(m_central);
     root->setContentsMargins(12, 10, 12, 12);
     root->setSpacing(10);
     m_rootLayout = root;   // 缩小时要问它上下边距，见 setMini
 
     // ---------------- 三个页面 ----------------
-    m_pageKeyboard = new KeyboardPage(m_hook, central);
-    m_pageTime     = new TimePage(m_tracker, central);
-    m_pageHistory  = new HistoryPage(m_hook, m_tracker, central);
+    m_pageKeyboard = new KeyboardPage(m_hook, m_central);
+    m_pageTime     = new TimePage(m_tracker, m_central);
+    m_pageHistory  = new HistoryPage(m_hook, m_tracker, m_central);
 
-    m_stack = new QStackedWidget(central);
+    m_stack = new QStackedWidget(m_central);
     m_stack->addWidget(m_pageKeyboard);
     m_stack->addWidget(m_pageTime);
     m_stack->addWidget(m_pageHistory);
 
-    // ---------------- 顶上一排：切页 + 窗口置顶 + 缩小 ----------------
+    // ---------------- 顶上一排：切页 + 置顶 + 配色 + 缩小 ----------------
     // 记录是常开的，所以这里没有开始 / 暂停 / 清空 / 存盘按钮——都自动做了。
     //
     // 整行包在一个 QWidget 里，而不是直接往 root 上加 QHBoxLayout：
     // 缩小时要把这一整行藏掉，而 QLayout 本身没有 setVisible。
-    m_topBar = new QWidget(central);
+    m_topBar = new QWidget(m_central);
 
     QHBoxLayout *bar = new QHBoxLayout(m_topBar);
     bar->setContentsMargins(0, 0, 0, 0);
@@ -253,28 +404,33 @@ void MainWindow::buildUi()
     }
     m_nav.at(0)->setChecked(true);
 
-    // 置顶开关放最右边，状态记在配置里，下次打开还是上次的选择
+    // 置顶开关的状态记在配置里，下次打开还是上次的选择
     QSettings settings("KeyHeat", "KeyHeatTool");
     const bool topMost = settings.value("topMost", false).toBool();
 
     m_chkTop = new QCheckBox("窗口置顶", m_topBar);
     m_chkTop->setChecked(topMost);   // 必须在 connect 之前调，否则会白触发一次槽
     m_chkTop->setFocusPolicy(Qt::NoFocus);
-    m_chkTop->setStyleSheet("font-size: 14px;");
 
     m_btnMini = new QPushButton("缩小", m_topBar);
     m_btnMini->setCheckable(true);
     setupPill(m_btnMini, 14, 30, 12);
 
+    // 配色切换摆在最右边。它是"整个软件长什么样"，跟左边那些"看哪一页"
+    // 不是一回事，所以单独放到角落里。
+    m_themePicker = new ThemePicker(m_topBar);
+    m_themePicker->onPick = [this](int i) { applyTheme(i); };
+
     bar->addStretch();
     bar->addWidget(m_chkTop);
     bar->addWidget(m_btnMini);
+    bar->addWidget(m_themePicker);
 
     // ---------------- 缩小后那个小面板 ----------------
     // 顶上"今天"那一格单独拎出来做成一块高亮卡片（大号主色数字），下面三行小字辅助，
     // 底下一条"放大"。数字全部来自 KeyboardPage::stats()，跟热力图底下那行是同一份，
     // 不在这儿重算。
-    m_miniBar = new QWidget(central);
+    m_miniBar = new QWidget(m_central);
 
     QVBoxLayout *miniRoot = new QVBoxLayout(m_miniBar);
     miniRoot->setContentsMargins(0, 0, 0, 0);
@@ -282,23 +438,20 @@ void MainWindow::buildUi()
 
     // 卡片用 QFrame 而不是 QWidget：QWidget 直接用样式表设 background 是不画的
     // （要么加 WA_StyledBackground，要么就换个能画的类）。QFrame 本来就支持。
-    QFrame *hero = new QFrame(m_miniBar);
-    hero->setObjectName("miniHero");
-    hero->setStyleSheet("#miniHero { background: #F9EDE5; border-radius: 10px; }");
+    m_miniHero = new QFrame(m_miniBar);
+    m_miniHero->setObjectName("miniHero");
 
-    QHBoxLayout *heroRow = new QHBoxLayout(hero);
+    QHBoxLayout *heroRow = new QHBoxLayout(m_miniHero);
     heroRow->setContentsMargins(kMiniPad, 8, kMiniPad, 8);
     heroRow->setSpacing(10);
     m_miniHeroRow = heroRow;   // 算面板宽度时要跟着调右内边距，见 updateMini()
 
-    m_miniKey[0] = new QLabel("今天", hero);
-    m_miniKey[0]->setStyleSheet("color: #A8401A;");
+    m_miniKey[0] = new QLabel("今天", m_miniHero);
     m_miniKey[0]->setFont(miniFont(13, false));
 
-    m_miniVal[0] = new QLabel("—", hero);
+    m_miniVal[0] = new QLabel("—", m_miniHero);
     m_miniVal[0]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_miniVal[0]->setTextFormat(Qt::RichText);   // 数字大、后面那个"次"要小一号
-    m_miniVal[0]->setStyleSheet("color: #A8401A;");
     m_miniVal[0]->setFont(miniFont(22, true));
 
     // 标签沉到基线附近，跟大数字视觉上对齐（不然小字会飘在数字顶上）
@@ -307,7 +460,7 @@ void MainWindow::buildUi()
     heroRow->addWidget(m_miniVal[0], 0, Qt::AlignBottom);
 
     // 下面三行：灰色小标题 + 深色数值，字号比上面小一号。
-    // 左右边距跟上面那张卡片保持一致（14），"今天"和"本周"这些标签才能左对齐。
+    // 左右边距跟上面那张卡片保持一致，标签才能左对齐。
     QGridLayout *grid = new QGridLayout;
     grid->setContentsMargins(kMiniPad, 0, kMiniPad, 0);
     grid->setHorizontalSpacing(16);
@@ -326,12 +479,10 @@ void MainWindow::buildUi()
         const int slot = i + 1;   // 数组第 0 格被上面那张卡片占了
 
         m_miniKey[slot] = new QLabel(keyText[i], m_miniBar);
-        m_miniKey[slot]->setStyleSheet("color: #9A8C82;");
         m_miniKey[slot]->setFont(miniFont(12, false));
 
         m_miniVal[slot] = new QLabel("—", m_miniBar);
         m_miniVal[slot]->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        m_miniVal[slot]->setStyleSheet("color: #4A372E;");
         m_miniVal[slot]->setFont(miniFont(13, true));
 
         grid->addWidget(m_miniKey[slot], i, 0);
@@ -342,7 +493,7 @@ void MainWindow::buildUi()
     setupPill(m_btnRestore, 14, 30, 12);
     m_btnRestore->setStyleSheet(primaryPillStyle());   // 覆盖掉 setupPill 里的浅色药丸样式
 
-    miniRoot->addWidget(hero);
+    miniRoot->addWidget(m_miniHero);
     miniRoot->addLayout(grid);
     miniRoot->addWidget(m_btnRestore);
 
@@ -356,13 +507,12 @@ void MainWindow::buildUi()
     // 不然标题栏放不下"使用统计"）。窄出来的那截留在右边当白边，不要让它撑开内容。
     root->addWidget(m_miniBar, 0, Qt::AlignLeft);
 
-    setCentralWidget(central);
+    setCentralWidget(m_central);
 
     // 历史页要在一屏里塞下日期条 + 热力图 + 时间线 + 排行条，窗口开大点才不挤。
     // 字号抬上来之后这个下限也跟着涨了，所以比之前再大一圈。
     resize(1180, 860);
     setWindowTitle("使用统计");
-    setWindowIcon(makeAppIcon());
 
     // 窗口这会儿还没显示，直接改标志就行，不用走 setWindowFlags 那套重建流程
     if (topMost)
@@ -375,6 +525,61 @@ void MainWindow::buildUi()
     // 顶栏那个是可选中按钮，状态一变就切；面板上那个是"点了就放大"，所以接 clicked。
     connect(m_btnMini,    &QPushButton::toggled, this, &MainWindow::onMiniToggled);
     connect(m_btnRestore, &QPushButton::clicked, this, &MainWindow::onRestoreClicked);
+
+    // 所有控件都建好了，把当前这套配色的样式统一刷一遍。
+    // 上面那些构造里各设各的样式，是为了让每个控件"生出来就是对的"；
+    // 这里再统一走一遍，保证样式只有 applyTheme 一个出处。
+    applyTheme(themeIndex());
+}
+
+// 换一套配色。三件事：
+//   1) 告诉 theme 模块现在用第几套——所有自绘的控件画的时候都会去问它；
+//   2) 把"颜色写在样式表里"的那些控件重设一遍，样式表不会自己跟着变；
+//   3) 让所有子控件重画一遍。
+void MainWindow::applyTheme(int index)
+{
+    setThemeIndex(index);
+
+    QSettings settings("KeyHeat", "KeyHeatTool");
+    settings.setValue("theme", themeIndex());
+
+    const Theme &t = theme();
+
+    // ---- 顶栏 ----
+    for (int i = 0; i < m_nav.size(); ++i)
+        m_nav.at(i)->setStyleSheet(navStyle());
+
+    m_btnMini->setStyleSheet(navStyle());
+    m_btnRestore->setStyleSheet(primaryPillStyle());
+    m_chkTop->setStyleSheet(QString("color: %1; font-size: 14px;").arg(t.textNormal.name()));
+
+    // ---- 缩小面板 ----
+    m_miniHero->setStyleSheet(QString("#miniHero { background: %1; border-radius: 10px; }")
+                              .arg(t.card.name()));
+    m_miniKey[0]->setStyleSheet(QString("color: %1;").arg(t.primary.name()));
+    m_miniVal[0]->setStyleSheet(QString("color: %1;").arg(t.primary.name()));
+    for (int i = 1; i < 4; ++i)
+    {
+        m_miniKey[i]->setStyleSheet(QString("color: %1;").arg(t.textMuted.name()));
+        m_miniVal[i]->setStyleSheet(QString("color: %1;").arg(t.textStrong.name()));
+    }
+
+    // ---- 三个页面 ----
+    m_pageKeyboard->applyTheme();
+    m_pageTime->applyTheme();
+    m_pageHistory->applyTheme();
+
+    // ---- 窗口底色 + 图标 ----
+    // 底色那条规则带了 #centralRoot，只认中央控件本身。不带的话样式表会一路
+    // 灌到所有子控件上，把每个控件都涂成一片。
+    m_central->setStyleSheet(QString("#centralRoot { background: %1; }").arg(t.window.name()));
+    setWindowIcon(makeAppIcon());
+
+    // 自绘的那些控件（热力图、时间线、排行条、日期条、配色圆点）画的时候直接
+    // 去问 theme()，所以不用一个个通知，让它们重画一遍就行。
+    const QList<QWidget *> kids = m_central->findChildren<QWidget *>();
+    for (int i = 0; i < kids.size(); ++i)
+        kids.at(i)->update();
 }
 
 // 把键盘页那几个数字填进小面板。第 0 格是上面那张高亮卡片（今天），
@@ -518,7 +723,7 @@ void MainWindow::onRestoreClicked()
 // 缩小 / 恢复。
 //
 // 缩小之后界面上只剩一个小面板：几行"标题 + 数值"竖着排，底下一条"放大"。
-// 切页药丸、置顶勾选框、三个页面全部藏起来，窗口也跟着收成面板那么大。
+// 切页药丸、置顶勾选框、配色圆点、三个页面全部藏起来，窗口也跟着收成面板那么大。
 //
 // 记录本身不受影响——钩子和采样定时器都在数据模块自己的手里，跟界面显示无关。
 void MainWindow::setMini(bool on)

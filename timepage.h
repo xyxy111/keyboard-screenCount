@@ -25,11 +25,17 @@ public:
     // 定时器叫的。数据每秒都在涨，所以这里不做缓存，直接重算重画。
     void refresh();
 
+    // 换配色之后由主窗口叫一下。时间线和排行条不用管（它们画的时候直接问
+    // theme()），要重设的是几个 QLabel 的字色。
+    void applyTheme();
+
 private:
     AppTracker     *m_tracker;
     TimeLineWidget *m_line;
     RankWidget     *m_rank;
     QLabel         *m_info;
+    QLabel         *m_capLine;   // "24 小时时间线（…）"
+    QLabel         *m_capRank;   // "今天的程序时长排行"
 };
 
 #endif // TIMEPAGE_H
