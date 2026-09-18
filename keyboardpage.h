@@ -51,6 +51,7 @@ private:
     KeyboardHook  *m_hook;
     KeyHeatWidget *m_heat;
     QLabel        *m_stats;
+    QLabel        *m_combos;    // 底下第二行：今天按得最多的几个组合键
     KeyStats       m_num;       // refresh() 算好的那几个数
 
     QElapsedTimer  m_clock;
