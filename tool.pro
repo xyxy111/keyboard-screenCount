@@ -30,6 +30,7 @@ SOURCES += \
     apptracker.cpp \
     apptimewidgets.cpp \
     timepage.cpp \
+    achievepage.cpp \
     appweeks.cpp
 
 HEADERS += \
@@ -42,6 +43,7 @@ HEADERS += \
     apptracker.h \
     apptimewidgets.h \
     timepage.h \
+    achievepage.h \
     appweeks.h
 
 # Default rules for deployment.

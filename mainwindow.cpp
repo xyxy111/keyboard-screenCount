@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "achievepage.h"
 #include "apptracker.h"
 #include "appweeks.h"
 #include "keyboardhook.h"
@@ -296,6 +297,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pageKeyboard(nullptr)
     , m_pageTime(nullptr)
     , m_pageHistory(nullptr)
+    , m_pageAchieve(nullptr)
     , m_central(nullptr)
     , m_topBar(nullptr)
     , m_btnMini(nullptr)
@@ -376,15 +378,20 @@ void MainWindow::buildUi()
     root->setSpacing(10);
     m_rootLayout = root;   // 缩小时要问它上下边距，见 setMini
 
-    // ---------------- 三个页面 ----------------
+    // ---------------- 四个页面 ----------------
     m_pageKeyboard = new KeyboardPage(m_hook, m_central);
     m_pageTime     = new TimePage(m_tracker, m_central);
     m_pageHistory  = new HistoryPage(m_hook, m_tracker, m_central);
+    // 成就页要看的是"全时段"，而内存里只有本周，所以它得自己去翻"历史数据"里
+    // 以前那些周的文件。那批文件是死的，扫一次就够，所以拖到真正切过去的时候才扫
+    // （见 onNavClicked），不放在启动路径上。
+    m_pageAchieve  = new AchievePage(m_hook, dataDir(), m_central);
 
     m_stack = new QStackedWidget(m_central);
     m_stack->addWidget(m_pageKeyboard);
     m_stack->addWidget(m_pageTime);
     m_stack->addWidget(m_pageHistory);
+    m_stack->addWidget(m_pageAchieve);
 
     // ---------------- 顶上一排：切页 + 置顶 + 配色 + 缩小 ----------------
     // 记录是常开的，所以这里没有开始 / 暂停 / 清空 / 存盘按钮——都自动做了。
@@ -400,8 +407,10 @@ void MainWindow::buildUi()
     QButtonGroup *group = new QButtonGroup(m_topBar);
     group->setExclusive(true);
 
-    const char *navText[3] = { "键盘热力图", "时间分布", "历史记录" };
-    for (int i = 0; i < 3; ++i)
+    // 第 4 个"成就"加在末尾，前三个不动——验证脚本里那套硬编码的
+    // TAB_*_X 坐标是按前三个算的，插在中间会把它们全挪位。
+    const char *navText[4] = { "键盘热力图", "时间分布", "历史记录", "成就" };
+    for (int i = 0; i < 4; ++i)
     {
         QPushButton *b = new QPushButton(navText[i], m_topBar);
         b->setCheckable(true);
@@ -573,10 +582,11 @@ void MainWindow::applyTheme(int index)
         m_miniVal[i]->setStyleSheet(QString("color: %1;").arg(t.textStrong.name()));
     }
 
-    // ---- 三个页面 ----
+    // ---- 四个页面 ----
     m_pageKeyboard->applyTheme();
     m_pageTime->applyTheme();
     m_pageHistory->applyTheme();
+    m_pageAchieve->applyTheme();
 
     // ---- 窗口底色 + 图标 ----
     // 底色那条规则带了 #centralRoot，只认中央控件本身。不带的话样式表会一路
@@ -668,6 +678,13 @@ void MainWindow::updateMini()
 void MainWindow::onNavClicked(int index)
 {
     m_stack->setCurrentIndex(index);
+
+    // 成就页要"全时段"的数字，得把"历史数据"里以前那几十个周文件翻一遍。
+    // 那批文件是死的，页面自己会记住扫过没有，所以这里每次切过来叫一下就行，
+    // 不会重复扫。放在这儿而不是启动时，是为了不拖慢程序启动。
+    if (index == 3)
+        m_pageAchieve->reload();
+
     onTick();   // 切页的时候立刻刷一下，别干等下一个 500 毫秒
 }
 
@@ -689,6 +706,7 @@ void MainWindow::onTick()
     case 0:  m_pageKeyboard->refresh(); break;
     case 1:  m_pageTime->refresh();     break;
     case 2:  m_pageHistory->refresh();  break;
+    case 3:  m_pageAchieve->refresh();  break;
     default: break;
     }
 }

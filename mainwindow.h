@@ -10,6 +10,7 @@ class AppTracker;
 class KeyboardPage;
 class HistoryPage;
 class TimePage;
+class AchievePage;
 class QStackedWidget;
 class QPushButton;
 class QCheckBox;
@@ -59,16 +60,17 @@ private:
     KeyboardHook    *m_hook;
     AppTracker      *m_tracker;
 
-    // 三个页面 + 顶上那排切换按钮。没用 QTabWidget：它的标签是"子控件"，
+    // 四个页面 + 顶上那排切换按钮。没用 QTabWidget：它的标签是"子控件"，
     // 样式表里给 QTabBar::tab 设 font-size 的时候，算标签宽度用的是控件字体、
     // 画字用的是样式表字体，两边对不上，字会被裁掉一截（"键盘热力图"只剩"盘热力"）。
-    // 换成三个普通按钮就正常了——按钮是真正的控件，样式表里的字号会被应用到
+    // 换成四个普通按钮就正常了——按钮是真正的控件，样式表里的字号会被应用到
     // 控件字体上，算宽度和画字用的是同一个。
     QStackedWidget  *m_stack;
     QVector<QPushButton *> m_nav;
     KeyboardPage    *m_pageKeyboard;
     TimePage        *m_pageTime;
     HistoryPage     *m_pageHistory;
+    AchievePage     *m_pageAchieve;
     QWidget         *m_central;     // 中央控件，窗口底色画在它身上
 
     // ---- 缩小模式 ----
