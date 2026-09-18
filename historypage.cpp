@@ -301,27 +301,6 @@ void HistoryPage::onDateClicked(const QDate &d)
     refresh();
 }
 
-// 从年度页点某一天跳过来。
-//
-// 跟 onDateClicked 的区别：那个只换"看哪天"，前提是周已经对了；这个连周一起换，
-// 因为年度页上点的那天可能在任何一周。
-//
-// 这里不自己去判断"要不要读磁盘"——把 m_archive 清掉，refresh() 里那段
-// "看的不是本周就去读文件"的逻辑自然会接管。读盘的条件只有那一处，
-// 两边各判一次迟早会走岔。
-void HistoryPage::showDate(const QDate &d)
-{
-    if (!d.isValid())
-        return;
-
-    m_week        = weekStart(d);
-    m_selected    = d;
-    m_archive     = false;
-    m_archWeek    = QDate();
-    m_paintedDate = QDate();
-    refresh();
-}
-
 void HistoryPage::onPrevWeek()
 {
     gotoWeek(m_week.addDays(-7));

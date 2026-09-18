@@ -6,7 +6,6 @@
 #include "historypage.h"
 #include "theme.h"
 #include "timepage.h"
-#include "yearpage.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -297,7 +296,6 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pageKeyboard(nullptr)
     , m_pageTime(nullptr)
     , m_pageHistory(nullptr)
-    , m_pageYear(nullptr)
     , m_central(nullptr)
     , m_topBar(nullptr)
     , m_btnMini(nullptr)
@@ -378,17 +376,15 @@ void MainWindow::buildUi()
     root->setSpacing(10);
     m_rootLayout = root;   // 缩小时要问它上下边距，见 setMini
 
-    // ---------------- 四个页面 ----------------
+    // ---------------- 三个页面 ----------------
     m_pageKeyboard = new KeyboardPage(m_hook, m_central);
     m_pageTime     = new TimePage(m_tracker, m_central);
     m_pageHistory  = new HistoryPage(m_hook, m_tracker, m_central);
-    m_pageYear     = new YearPage(m_hook, m_central);
 
     m_stack = new QStackedWidget(m_central);
     m_stack->addWidget(m_pageKeyboard);
     m_stack->addWidget(m_pageTime);
     m_stack->addWidget(m_pageHistory);
-    m_stack->addWidget(m_pageYear);
 
     // ---------------- 顶上一排：切页 + 置顶 + 配色 + 缩小 ----------------
     // 记录是常开的，所以这里没有开始 / 暂停 / 清空 / 存盘按钮——都自动做了。
@@ -404,9 +400,8 @@ void MainWindow::buildUi()
     QButtonGroup *group = new QButtonGroup(m_topBar);
     group->setExclusive(true);
 
-    // 顺序跟 m_stack 里 addWidget 的顺序必须一一对应（onTick 里按页号分发）。
-    const char *navText[4] = { "键盘热力图", "时间分布", "历史记录", "年度" };
-    for (int i = 0; i < 4; ++i)
+    const char *navText[3] = { "键盘热力图", "时间分布", "历史记录" };
+    for (int i = 0; i < 3; ++i)
     {
         QPushButton *b = new QPushButton(navText[i], m_topBar);
         b->setCheckable(true);
@@ -536,10 +531,6 @@ void MainWindow::buildUi()
             this, &MainWindow::onNavClicked);
     connect(m_chkTop, &QCheckBox::toggled, this, &MainWindow::onTopMostToggled);
 
-    // 年度页点某一天 -> 跳到历史页那天。跨页的跳转只有这一处，所以放在主窗口里
-    // 牵线，两个页面互相不用知道对方存在。
-    connect(m_pageYear, &YearPage::dayActivated, this, &MainWindow::onYearDayClicked);
-
     // 顶栏那个是可选中按钮，状态一变就切；面板上那个是"点了就放大"，所以接 clicked。
     connect(m_btnMini,    &QPushButton::toggled, this, &MainWindow::onMiniToggled);
     connect(m_btnRestore, &QPushButton::clicked, this, &MainWindow::onRestoreClicked);
@@ -582,11 +573,10 @@ void MainWindow::applyTheme(int index)
         m_miniVal[i]->setStyleSheet(QString("color: %1;").arg(t.textStrong.name()));
     }
 
-    // ---- 四个页面 ----
+    // ---- 三个页面 ----
     m_pageKeyboard->applyTheme();
     m_pageTime->applyTheme();
     m_pageHistory->applyTheme();
-    m_pageYear->applyTheme();
 
     // ---- 窗口底色 + 图标 ----
     // 底色那条规则带了 #centralRoot，只认中央控件本身。不带的话样式表会一路
@@ -677,42 +667,14 @@ void MainWindow::updateMini()
 
 void MainWindow::onNavClicked(int index)
 {
-    showPage(index);
-}
-
-// 切到第 index 页。顶栏那排药丸和"年度页点某天跳历史页"都走这儿，
-// 免得两处各写一遍"设选中 + 换页 + 立刻刷一次"。
-void MainWindow::showPage(int index)
-{
-    if (index < 0 || index >= m_stack->count())
-        return;
-
-    // 程序里改的选中状态不会触发 QButtonGroup 的 buttonClicked（那个只在鼠标点的时候发），
-    // 所以这儿不用担心递归。
-    if (!m_nav.at(index)->isChecked())
-        m_nav.at(index)->setChecked(true);
-
     m_stack->setCurrentIndex(index);
-
-    // 年度页的数字要读五十几个文件，只有切过来的时候才值得读一次。
-    // 放在 onTick 里的话，开着这一页每秒都要读一遍磁盘。
-    if (index == 3)
-        m_pageYear->reload();
-
     onTick();   // 切页的时候立刻刷一下，别干等下一个 500 毫秒
-}
-
-// 年度页上点了某一天：跳到历史页去看那天的详细数据。
-void MainWindow::onYearDayClicked(const QDate &d)
-{
-    m_pageHistory->showDate(d);
-    showPage(2);
 }
 
 void MainWindow::onTick()
 {
     // 缩小之后界面上只剩那个小面板，所以固定刷键盘页；
-    // 另外三页这会儿根本看不见，刷了也是白算。
+    // 另外两页这会儿根本看不见，刷了也是白算。
     if (m_mini)
     {
         m_pageKeyboard->refresh();
@@ -727,7 +689,6 @@ void MainWindow::onTick()
     case 0:  m_pageKeyboard->refresh(); break;
     case 1:  m_pageTime->refresh();     break;
     case 2:  m_pageHistory->refresh();  break;
-    case 3:  m_pageYear->refresh();     break;
     default: break;
     }
 }
