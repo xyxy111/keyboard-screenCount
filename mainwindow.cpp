@@ -190,6 +190,15 @@ private:
 static const int kDotSize = 16;
 static const int kDotGap  = 8;
 
+// ★ 左右各留出的余量，别改成 0。
+//   选中那套要在圆点外面描一圈（半径 = kDotSize/2 + 3 = 11），鼠标悬停还有一圈
+//   更大的浅色底（半径 = kDotSize/2 + 4 = 12）。圆点要是贴着控件边缘摆，
+//   这两圈就会被控件边界裁掉——最左边那套的环缺左边、最右边那套的环缺右边，
+//   看着像个断口的 C。留 6 像素（8 + 6 = 14 > 12）刚好装得下。
+//   垂直方向本来就是够的：控件高 kDotSize + 8，圆心在正中间，上下各余 4，
+//   加上这 8 的一半……总之够，别只补左右忘了高度也别乱动。
+static const int kDotPad = 6;
+
 ThemePicker::ThemePicker(QWidget *parent)
     : QWidget(parent)
     , m_hover(-1)
@@ -199,12 +208,12 @@ ThemePicker::ThemePicker(QWidget *parent)
     setMouseTracking(true);        // 不按键也要收到 move 事件，才做得出悬停效果
 
     const int n = themeCount();
-    setFixedSize(n * kDotSize + (n - 1) * kDotGap, kDotSize + 8);
+    setFixedSize(2 * kDotPad + n * kDotSize + (n - 1) * kDotGap, kDotSize + 8);
 }
 
 int ThemePicker::dotX(int i) const
 {
-    return i * (kDotSize + kDotGap) + kDotSize / 2;
+    return kDotPad + i * (kDotSize + kDotGap) + kDotSize / 2;
 }
 
 int ThemePicker::dotAt(int x) const

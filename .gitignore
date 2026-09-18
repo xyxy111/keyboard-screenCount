@@ -2,3 +2,5 @@
 _build/
 _build_verify/
 *.user
+_preview_build/
+_preview/

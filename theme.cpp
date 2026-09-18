@@ -2,13 +2,22 @@
 
 #include <QString>
 
-// 五套配色。除了第一套"暖橙"是原本就有的，另外四套是按"同一套灰调底 + 换一个主色"
+// 五套配色。除了"暖橙"是原本就有的，另外四套是按"同一套灰调底 + 换一个主色"
 // 的路子配的：底色都压在接近白的一档，只有主色、热力色阶和程序配色换色相。
 // 这样换风格的时候界面气质变了，但读数据的那部分（热力图、时间线）不会变得难认。
 //
-// 五套的色相分别是：暖橙（砖红）· 松绿 · 雾蓝 · 藕紫 · 玫瑰。
+// 五套的色相分别是：暖橙（砖红）· 酒红 · 橄榄 · 天蓝 · 玫瑰。
 // 底色和灰阶参考了 Catppuccin Latte、Solarized、Nord 这几套公开配色方案的思路，
 // 主色和色阶是为了这个工具自己配的——那几个方案的强调色对这个界面来说太艳了。
+//
+// ★ 配热力色阶的铁律：**中间三档必须有饱和度，不能往灰里走**。
+//   早先那版松绿/雾蓝/藕紫被用户全盘否掉，主色没毛病，就是中间档配成了
+//   #A5C5B4 / #9CB4CE / #B59FCB 这种灰扑扑的色，铺满一屏像一块脏颜色。
+//   对照暖橙的 #EFA07A、玫瑰的 #D7827E——中间档本身就艳，所以好看。
+//
+// 除了"暖橙"和"玫瑰"是手调的，酒红/橄榄/天蓝这三套的派生色（底色、灰阶、
+// 按钮 hover/pressed、程序配色）是用 _build_verify/_gen_theme.py 按 HSL 算出来的，
+// 规则是从暖橙和玫瑰上反推的。要改配色建议还是走那个脚本，别手调。
 
 namespace {
 
@@ -74,124 +83,124 @@ Theme themeWarm()
     return t;
 }
 
-// ---------------- 2. 松绿 ----------------
-Theme themeGreen()
+// ---------------- 2. 酒红 ----------------
+Theme themeWine()
 {
     Theme t;
-    t.name = "松绿";
+    t.name = "酒红";
 
-    t.window         = c("#FCFDFC");
-    t.surface        = c("#E9F0EB");
-    t.surfaceHover   = c("#DCE8E0");
-    t.surfaceSoft    = c("#F4F8F5");
-    t.card           = c("#E6F1EB");
-    t.canvas         = c("#F7FAF8");
-    t.track          = c("#E4EDE7");
-    t.line           = c("#D8E5DC");
+    t.window         = c("#FFFCFC");
+    t.surface        = c("#F2E7E9");
+    t.surfaceHover   = c("#E8D6D9");
+    t.surfaceSoft    = c("#F8F2F3");
+    t.card           = c("#F9E5E7");
+    t.canvas         = c("#FAF4F5");
+    t.track          = c("#F0E6E8");
+    t.line           = c("#E6D6D9");
 
-    t.primary        = c("#2F6B4F");
-    t.primaryHover   = c("#275A42");
-    t.primaryPressed = c("#1F4A36");
-    t.accent         = c("#6FA287");
+    t.primary        = c("#7E2338");
+    t.primaryHover   = c("#6C1B2E");
+    t.primaryPressed = c("#591524");
+    t.accent         = c("#BE5A70");
     t.onPrimary      = c("#FFFFFF");
-    t.onPrimarySoft  = c("#D2E4DA");
+    t.onPrimarySoft  = c("#F3CED7");
 
-    t.textStrong     = c("#24312A");
-    t.textNormal     = c("#55685D");
-    t.textMuted      = c("#7E9186");
-    t.textFaint      = c("#B9C7BE");
+    t.textStrong     = c("#533C40");
+    t.textNormal     = c("#785E63");
+    t.textMuted      = c("#978285");
+    t.textFaint      = c("#CBC2C4");
 
-    setHeat(t, "#F3F7F5", "#CEDFD6", "#A5C5B4", "#6FA287", "#2F6B4F");
-    t.heatInkDark    = c("#26402F");
+    setHeat(t, "#FCF0F2", "#F0C6CD", "#DE93A2", "#BE5A70", "#7E2338");
+    t.heatInkDark    = c("#5C1A2A");
     t.heatInkLight   = c("#FFFFFF");
-    t.heatLegend     = c("#4A6B57");
+    t.heatLegend     = c("#8A4A58");
 
-    t.idle           = c("#D5DDD9");
+    t.idle           = c("#D9D3D4");
     static const char *app[10] = {
-        "#2F6B4F", "#4E8A6B", "#7FA85D", "#A8B060", "#6AA495",
-        "#4F8C9C", "#6E86AE", "#9A8FB0", "#A3A79B", "#6E7A70"
+        "#7E2338", "#BE5A70", "#C97A4E", "#C9A94E", "#8A9A5B",
+        "#5F9E8E", "#5B8CA8", "#8A7CA8", "#B07A9E", "#8A7565"
     };
     setAppColors(t, app);
     return t;
 }
 
-// ---------------- 3. 雾蓝 ----------------
-Theme themeBlue()
+// ---------------- 3. 橄榄 ----------------
+Theme themeOlive()
 {
     Theme t;
-    t.name = "雾蓝";
+    t.name = "橄榄";
 
-    t.window         = c("#FCFDFE");
-    t.surface        = c("#E8EDF3");
-    t.surfaceHover   = c("#DBE3EC");
-    t.surfaceSoft    = c("#F4F7FA");
-    t.card           = c("#E7EEF6");
-    t.canvas         = c("#F7FAFC");
-    t.track          = c("#E3EAF1");
-    t.line           = c("#D6E0EA");
+    t.window         = c("#FDFEF8");
+    t.surface        = c("#F2F2E7");
+    t.surfaceHover   = c("#E8E8D6");
+    t.surfaceSoft    = c("#F8F8F2");
+    t.card           = c("#F4F9E5");
+    t.canvas         = c("#FAFAF4");
+    t.track          = c("#F0F0E6");
+    t.line           = c("#E6E6D6");
 
-    t.primary        = c("#3F5F8A");
-    t.primaryHover   = c("#365174");
-    t.primaryPressed = c("#2C4260");
-    t.accent         = c("#7C9CC0");
+    t.primary        = c("#5A6414");
+    t.primaryHover   = c("#48500E");
+    t.primaryPressed = c("#353C09");
+    t.accent         = c("#8E9A32");
     t.onPrimary      = c("#FFFFFF");
-    t.onPrimarySoft  = c("#D5E2F0");
+    t.onPrimarySoft  = c("#EEF3CE");
 
-    t.textStrong     = c("#25303C");
-    t.textNormal     = c("#556472");
-    t.textMuted      = c("#7C8B99");
-    t.textFaint      = c("#B6C2CD");
+    t.textStrong     = c("#53533C");
+    t.textNormal     = c("#78785E");
+    t.textMuted      = c("#979782");
+    t.textFaint      = c("#CBCBC2");
 
-    setHeat(t, "#F1F5F8", "#C9D5E4", "#9CB4CE", "#7C9CC0", "#3F5F8A");
-    t.heatInkDark    = c("#2A3B4F");
+    setHeat(t, "#F8F9E8", "#DFE4B0", "#C0C973", "#8E9A32", "#5A6414");
+    t.heatInkDark    = c("#3E460C");
     t.heatInkLight   = c("#FFFFFF");
-    t.heatLegend     = c("#4A6480");
+    t.heatLegend     = c("#6A7228");
 
-    t.idle           = c("#D5D8DD");
+    t.idle           = c("#D9D9D3");
     static const char *app[10] = {
-        "#3F5F8A", "#5A7FA8", "#82A3C4", "#6E9E9A", "#7FA87A",
-        "#B0A06A", "#B08A96", "#9A8FB0", "#A8ADB5", "#6A7280"
+        "#5A6414", "#8E9A32", "#C9A83E", "#C97A3E", "#B05A4E",
+        "#5F9E8E", "#5B8CA8", "#8A7CA8", "#B07A9E", "#8A7A62"
     };
     setAppColors(t, app);
     return t;
 }
 
-// ---------------- 4. 藕紫 ----------------
-Theme themePurple()
+// ---------------- 4. 天蓝 ----------------
+Theme themeSky()
 {
     Theme t;
-    t.name = "藕紫";
+    t.name = "天蓝";
 
-    t.window         = c("#FDFCFE");
-    t.surface        = c("#EAE8F0");
-    t.surfaceHover   = c("#DEDCE8");
-    t.surfaceSoft    = c("#F5F4F9");
-    t.card           = c("#EDE7F6");
-    t.canvas         = c("#F8F7FB");
-    t.track          = c("#E6E4EE");
-    t.line           = c("#DCDAE8");
+    t.window         = c("#FCFDFF");
+    t.surface        = c("#E7EBF2");
+    t.surfaceHover   = c("#D6DEE8");
+    t.surfaceSoft    = c("#F2F5F8");
+    t.card           = c("#E5EDF9");
+    t.canvas         = c("#F4F7FA");
+    t.track          = c("#E6EAF0");
+    t.line           = c("#D6DDE6");
 
-    t.primary        = c("#6B4E90");
-    t.primaryHover   = c("#5D437E");
-    t.primaryPressed = c("#4F386B");
-    t.accent         = c("#9A7BB8");
+    t.primary        = c("#14548C");
+    t.primaryHover   = c("#0F4778");
+    t.primaryPressed = c("#0A3963");
+    t.accent         = c("#2E88D0");
     t.onPrimary      = c("#FFFFFF");
-    t.onPrimarySoft  = c("#E1D2F4");
+    t.onPrimarySoft  = c("#CEE2F3");
 
-    t.textStrong     = c("#3F3D57");
-    t.textNormal     = c("#5C5F77");
-    t.textMuted      = c("#7C7F95");
-    t.textFaint      = c("#BCC0CC");
+    t.textStrong     = c("#3C4553");
+    t.textNormal     = c("#5E6978");
+    t.textMuted      = c("#828B97");
+    t.textFaint      = c("#C2C6CB");
 
-    setHeat(t, "#F5F2F8", "#D6CBE2", "#B59FCB", "#9A7BB8", "#6B4E90");
-    t.heatInkDark    = c("#412267");
+    setHeat(t, "#EAF4FD", "#B4D9F5", "#74B4EA", "#2E88D0", "#14548C");
+    t.heatInkDark    = c("#0E3C66");
     t.heatInkLight   = c("#FFFFFF");
-    t.heatLegend     = c("#67488E");
+    t.heatLegend     = c("#2F6A9C");
 
-    t.idle           = c("#D8D5DD");
+    t.idle           = c("#D3D6D9");
     static const char *app[10] = {
-        "#6B4E90", "#8A6BAE", "#A98BC4", "#9A8FB0", "#7E8AA8",
-        "#6E9E9A", "#7FA87A", "#B0A06A", "#ABA3B0", "#6E6478"
+        "#14548C", "#2E88D0", "#3E9AA8", "#4E9E76", "#8AA85B",
+        "#C9A83E", "#C97A4E", "#B4637A", "#8A7CA8", "#7A8A9E"
     };
     setAppColors(t, app);
     return t;
@@ -240,10 +249,11 @@ Theme themeRose()
 
 // 五套排在一起。加新风格就往这个数组末尾加一个，别插在中间——
 // 存到配置里的是下标，插在中间会把用户上次选的风格串掉。
+// （这次是把中间三套整个换掉、下标原地不动，所以配置不用动。）
 const Theme *table()
 {
     static const Theme t[5] = {
-        themeWarm(), themeGreen(), themeBlue(), themePurple(), themeRose()
+        themeWarm(), themeWine(), themeOlive(), themeSky(), themeRose()
     };
     return t;
 }
